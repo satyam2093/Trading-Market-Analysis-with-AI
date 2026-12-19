@@ -21,6 +21,7 @@ export interface AssetInfo {
   exchange: string;
   country: string;
   currency?: string;
+  currency_symbol?: string;
   provider_symbol?: string;
 }
 
@@ -56,6 +57,7 @@ export interface MarketDataResponse {
   timeframe: string;
   data_status: DataStatus;
   market_status: string;
+  forecast?: { model: string; as_of: string; horizons: { days: number; up: number }[] } | null;
   quote?: import("@/lib/quote").Quote;
   last_updated: string | null;
   data: CandleData[];
@@ -92,7 +94,7 @@ export interface EnsembleAnalysis {
 export interface EnsembleResponse {
   asset_id: string;
   data_status: DataStatus;
-  analysis: EnsembleAnalysis | null;
+  analysis: NonNullable<MarketDataResponse["forecast"]> | null;
   trading_style?: string;
   timeframe?: string;
 }
@@ -113,7 +115,7 @@ export interface FundamentalMetrics {
 
 export interface FundamentalsResponse {
   asset_id: string;
-  data_status: DataStatus;
+  data_status: DataStatus | "AVAILABLE" | "NOT_APPLICABLE";
   metrics: FundamentalMetrics | null;
   nlp_summary: {
     financial_summary: string;

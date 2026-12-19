@@ -25,10 +25,12 @@ test("NIFTY50 starts without a signal, invented ratios or a live badge", async t
   assert.doesNotMatch(html, /BUY OUTLOOK|82%|LIVE FEED|28\.4x|25,790\.25/);
 
   const signal = await (await get("/api/v1/ensemble/NIFTY50")).json();
-  assert.equal(signal.data_status, "UNAVAILABLE");
-  assert.equal(signal.analysis, null);
+  if (signal.analysis) {
+    assert.equal(signal.analysis.model, "XGBoost");
+    assert.deepEqual(signal.analysis.horizons.map(h => h.days), [1, 5, 20]);
+  } else assert.equal(signal.data_status, "UNAVAILABLE");
   assert.equal(signal.models_breakdown, undefined);
   const fundamentals = await (await get("/api/v1/fundamentals/NIFTY50")).json();
-  assert.equal(fundamentals.data_status, "UNAVAILABLE");
+  assert.equal(fundamentals.data_status, "NOT_APPLICABLE");
   assert.equal(fundamentals.metrics, null);
 });

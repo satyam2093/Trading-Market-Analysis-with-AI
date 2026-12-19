@@ -20,7 +20,7 @@ function useWebSocket<T>(url: string) {
     socket.onerror = () => socket.close();
     socket.onclose = () => { if (stoppedRef.current) return; setConnectionState("RECONNECTING"); const delay = Math.min(30000, 1000 * 2 ** Math.min(attemptsRef.current++, 5)); timerRef.current = setTimeout(connect, delay); };
   }, [url]);
-  useEffect(() => { stoppedRef.current = false; connect(); return () => { stoppedRef.current = true; if (timerRef.current) clearTimeout(timerRef.current); socketRef.current?.close(); }; }, [connect]);
+  useEffect(() => { if (!url) return; stoppedRef.current = false; connect(); return () => { stoppedRef.current = true; if (timerRef.current) clearTimeout(timerRef.current); socketRef.current?.close(); }; }, [connect]);
   return { data, connectionState };
 }
 
@@ -28,7 +28,7 @@ import { getWsBase } from "@/lib/api";
 
 export function useMarketWebSocket(symbol: string, timeframe: string) {
   const base = getWsBase();
-  const { data, connectionState } = useWebSocket<WSMarketPayload>(`${base}/ws/market/${encodeURIComponent(symbol)}?timeframe=${encodeURIComponent(timeframe)}`);
+  const { data, connectionState } = useWebSocket<WSMarketPayload>(process.env.NEXT_PUBLIC_WS_URL || process.env.NEXT_PUBLIC_RENDER_WS_URL ? `${base}/ws/market/${encodeURIComponent(symbol)}?timeframe=${encodeURIComponent(timeframe)}` : "");
   return { marketData: data, connectionState };
 }
 

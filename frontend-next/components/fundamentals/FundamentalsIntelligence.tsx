@@ -23,13 +23,13 @@ export default function FundamentalsIntelligence({
             <Building2 className="w-4 h-4 text-accent" />
             Fundamental Intelligence
           </h3>
-          <p className="text-xs text-muted-foreground">Balance sheet health, statement scoring, and profitability</p>
+          <p className="text-xs text-muted-foreground">Annual financials · Valuation uses the latest quote and fiscal year figures</p>
         </div>
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded bg-background border border-border text-xs font-mono">
+        {score != null && <div className="flex items-center gap-1.5 px-3 py-1 rounded bg-background border border-border text-xs font-mono">
           <Award className="w-3.5 h-3.5 text-accent" />
           <span className="text-muted-foreground">Score:</span>
           <span className="font-bold text-foreground">{score == null ? "—" : score + " / 100"}</span>
-        </div>
+        </div>}
       </div>
 
       <div className="p-3.5 rounded-lg bg-background border border-border text-xs text-muted-foreground leading-relaxed font-normal">

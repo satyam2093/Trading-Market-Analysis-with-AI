@@ -4,7 +4,6 @@ import { fetchGlobalMarketCenters, fetchLiveQuoteFromServer } from "@/lib/server
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const centers = await fetchGlobalMarketCenters();
 
   // Unified ticker stream for the live bar
   const tickerSymbols = [
@@ -24,11 +23,16 @@ export async function GET() {
     "NVDA",
   ];
 
-  const quotes = await Promise.all(tickerSymbols.map((sym) => fetchLiveQuoteFromServer(sym)));
+  const [centers, extras] = await Promise.all([
+    fetchGlobalMarketCenters(),
+    Promise.all(["RELIANCE", "TCS", "NVDA"].map(sym => fetchLiveQuoteFromServer(sym))),
+  ]);
+  const bySymbol = new Map([...Object.values(centers).flat(), ...extras].map(q => [q.symbol, q]));
+  const quotes = tickerSymbols.map(sym => bySymbol.get(sym)).filter(Boolean);
 
   return NextResponse.json({
     timestamp: new Date().toISOString(),
     indices: quotes,
     centers,
-  });
+  }, { headers: { "Cache-Control": "public, s-maxage=10, stale-while-revalidate=15" } });
 }

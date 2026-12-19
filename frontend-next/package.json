@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsc --target es2022 --module commonjs --strict --skipLibCheck --outDir node_modules/.cache/nexquant-tests next-env.d.ts lib/outlook.ts lib/serverMarketService.ts && node --test tests/market.test.cjs"
+    "test": "tsc --target es2022 --module commonjs --strict --resolveJsonModule --esModuleInterop --skipLibCheck --outDir node_modules/.cache/nexquant-tests next-env.d.ts lib/statements.ts lib/directionModel.ts lib/outlook.ts lib/serverMarketService.ts && node --test tests/market.test.cjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.102.8",

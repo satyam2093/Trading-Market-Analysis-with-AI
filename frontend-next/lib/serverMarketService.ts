@@ -1,3 +1,4 @@
+import { moexBars, moexChart } from "./moex";
 import { quoteStatus, validPrice } from "./quote";
 /**
  * Server-side market data, and global indices service.
@@ -6,6 +7,7 @@ import { quoteStatus, validPrice } from "./quote";
  */
 
 export interface MarketAssetQuote {
+  source?: string;
   symbol: string;
   name: string;
   price: number | null;
@@ -90,7 +92,7 @@ export const ASSET_DIRECTORY: Record<
   "HANGSENG": { name: "Hang Seng Index", providerSymbol: "^HSI", exchange: "HKEX", assetType: "INDEX", currency: "HKD", region: "China" },
 
   // ── Russian Market ───────────────────────────────────────────
-  "MOEX": { name: "MOEX Russia Index", providerSymbol: "IMOEX.ME", exchange: "MCX", assetType: "INDEX", currency: "RUB", region: "Russia" },
+  "MOEX": { name: "MOEX Russia Index", providerSymbol: "IMOEX", exchange: "MOEX", assetType: "INDEX", currency: "RUB", region: "Russia" },
 
   // ── European & Asian Markets ────────────────────────────────
   "FTSE100": { name: "FTSE 100 Index", providerSymbol: "^FTSE", exchange: "LSE", assetType: "INDEX", currency: "GBP", region: "United Kingdom" },
@@ -123,6 +125,7 @@ export function resolveCurrencySymbol(currency: string): string {
 }
 
 export function resolveAssetMetadata(symbol: string) {
+  if (["IMOEX", "IMOEX.ME"].includes(symbol.toUpperCase())) symbol = "MOEX";
   const clean = symbol.trim().toUpperCase().replace(".NS", "").replace("-USD", "");
   if (ASSET_DIRECTORY[clean]) {
     const item = ASSET_DIRECTORY[clean];
@@ -176,7 +179,7 @@ async function fetchBinanceCryptoQuote(symbol: string): Promise<{ price: number;
     const cleanSym = symbol.toUpperCase().replace("-USD", "").replace("USDT", "");
     const pair = `${cleanSym}USDT`;
     const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${pair}`, {
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(1500),
       next: { revalidate: 5 },
     });
     if (res.ok) {
@@ -205,6 +208,20 @@ export async function fetchLiveQuoteFromServer(symbol: string): Promise<MarketAs
   const meta = resolveAssetMetadata(symbol);
   const providerSymbol = meta.provider_symbol;
 
+
+  if (meta.symbol === "MOEX") {
+    const bars = await moexBars();
+    const last = bars.at(-1);
+    const previous = bars.at(-2)?.close;
+    const timestamp = last ? new Date(last.time * 1000).toISOString() : null;
+    return {
+      ...meta, price: last?.close ?? null, previous_close: previous ?? null,
+      change: last && previous ? last.close - previous : null,
+      change_pct: last && previous ? 100 * (last.close / previous - 1) : null,
+      timestamp, provider_timestamp: timestamp, data_status: last ? "DELAYED" : "UNAVAILABLE",
+      source: "MOEX ISS · IMOEX daily close",
+    };
+  }
 
   // 1. If cryptocurrency, attempt Binance first for instantaneous low-latency execution
   if (meta.asset_type === "CRYPTO") {
@@ -245,7 +262,7 @@ export async function fetchLiveQuoteFromServer(symbol: string): Promise<MarketAs
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
           "Accept": "application/json",
         },
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(3000),
         next: { revalidate: 15 },
       });
 
@@ -352,15 +369,17 @@ export async function fetchOHLCVFromServer(
       `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(providerSymbol)}?interval=1d&range=6mo`,
     ];
 
-    let result: any = null;
-    for (const url of endpoints) {
+    const isMoex = meta.symbol === "MOEX";
+    let result: any = isMoex ? await moexChart() : null;
+    for (const url of isMoex ? [] : endpoints) {
       try {
         const res = await fetch(url, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             "Accept": "application/json",
           },
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(3000),
+          next: { revalidate: 60 },
         });
         if (!res.ok) continue;
         const json = await res.json();

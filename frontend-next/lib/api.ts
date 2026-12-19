@@ -21,7 +21,9 @@ export function getApiBase(): string {
 async function apiFetch<T>(path: string): Promise<T | null> {
   // 1. If an active custom Render backend is configured, attempt it with a strict timeout
   const renderUrl = process.env.NEXT_PUBLIC_RENDER_API_URL || process.env.NEXT_PUBLIC_API_URL;
-  if (renderUrl) {
+  // These production routes run in the same deployment as the terminal.
+  const local = /^\/api\/v1\/(market|market-data|assets|ensemble|fundamentals|news)(\/|\?|$)/.test(path);
+  if (renderUrl && !local) {
     try {
       const cleanRender = renderUrl.replace(/\/$/, "");
       const res = await fetch(`${cleanRender}${path}`, {
@@ -111,7 +113,7 @@ export function fetchHealth() {
 
 export function fetchMarketData(symbol: string, timeframe = "1d", limit = 100) {
   return apiFetch<MarketDataResponse>(
-    `/api/v1/market-data/${symbol}?timeframe=${timeframe}&limit=${limit}`
+    `/api/v1/market-data/${encodeURIComponent(symbol)}?timeframe=${timeframe}&limit=${limit}`
   );
 }
 
@@ -125,13 +127,13 @@ export function searchAssets(query: string, assetType = "ALL", limit = 60) {
 
 export function fetchEnsembleSignal(symbol: string, timeframe = "1d", tradingStyle = "SWING") {
   return apiFetch<EnsembleResponse>(
-    `/api/v1/ensemble/${symbol}?timeframe=${timeframe}&trading_style=${tradingStyle}`
+    `/api/v1/ensemble/${encodeURIComponent(symbol)}?timeframe=${timeframe}&trading_style=${tradingStyle}`
   );
 }
 
 export function fetchBacktest(symbol: string, timeframe = "1d", tradingStyle = "SWING", walkForward = true) {
   return apiFetch<any>(
-    `/api/v1/backtest/${symbol}?timeframe=${timeframe}&trading_style=${tradingStyle}&walk_forward=${walkForward}`
+    `/api/v1/backtest/${encodeURIComponent(symbol)}?timeframe=${timeframe}&trading_style=${tradingStyle}&walk_forward=${walkForward}`
   );
 }
 
@@ -139,7 +141,7 @@ export function fetchBacktest(symbol: string, timeframe = "1d", tradingStyle = "
 // ── Fundamentals ─────────────────────────────
 
 export function fetchFundamentals(symbol: string) {
-  return apiFetch<FundamentalsResponse>(`/api/v1/fundamentals/${symbol}`);
+  return apiFetch<FundamentalsResponse>(`/api/v1/fundamentals/${encodeURIComponent(symbol)}`);
 }
 
 // ── Real-Time Financial News ─────────────────

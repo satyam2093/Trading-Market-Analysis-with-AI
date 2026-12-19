@@ -5,16 +5,14 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Sparkles, Activity, ShieldAlert, TrendingUp, TrendingDown } from "lucide-react";
 
-import { fetchMarketData, fetchEnsembleSignal, fetchFundamentals } from "@/lib/api";
+import { fetchMarketData, fetchFundamentals } from "@/lib/api";
 import { useMarketWebSocket } from "@/lib/useWebSocket";
 import { useTradingStyle } from "@/context/TradingStyleContext";
 import TradingStyleSelector from "@/components/trading/TradingStyleSelector";
 import TradingViewChart from "@/components/charts/TradingViewChart";
-import AIOutlook from "@/components/ai/AIOutlook";
 import TechnicalSummary from "@/components/technical/TechnicalSummary";
 import FundamentalsIntelligence from "@/components/fundamentals/FundamentalsIntelligence";
 import { quoteStatus, priceRule, validPrice } from "@/lib/quote";
-import { readOutlook } from "@/lib/outlook";
 import type { MarketDataResponse, FundamentalsResponse } from "@/types/market";
 
 export default function AssetTerminalPage() {
@@ -23,7 +21,6 @@ export default function AssetTerminalPage() {
   const symbol = decodeURIComponent(rawSymbol).toUpperCase();
 
   const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
-  const [signalData, setSignalData] = useState<unknown>(null);
   const [fundData, setFundData] = useState<FundamentalsResponse | null>(null);
   const [timeframe, setTimeframe] = useState("1d");
   const [loading, setLoading] = useState(true);
@@ -32,23 +29,6 @@ export default function AssetTerminalPage() {
   const { marketData: wsMarket, connectionState } = useMarketWebSocket(symbol, timeframe);
 
   const { style, styleInfo } = useTradingStyle();
-
-  const interval = styleInfo.defaultTimeframe;
-
-  useEffect(() => {
-    let active = true;
-    setSignalData(null);
-    async function refresh() {
-      const result = await fetchEnsembleSignal(symbol, interval, style);
-      if (active) setSignalData(result);
-    }
-    refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [symbol, interval, style]);
 
   useEffect(() => {
     let active = true;
@@ -62,9 +42,10 @@ export default function AssetTerminalPage() {
     async function refresh() {
       const result = await fetchMarketData(symbol, timeframe);
       if (!active) return;
-      setMarketData(result);
+      if (result) setMarketData(result);
+      else setMarketData(previous => previous ? { ...previous, quote: undefined, forecast: null } : null);
       setLoading(false);
-      timer = setTimeout(refresh, 4000);
+      timer = setTimeout(refresh, result ? 15000 : 2000);
     }
     refresh();
     return () => {
@@ -94,8 +75,8 @@ export default function AssetTerminalPage() {
     marketData?.asset_info?.exchange === "NSE" ||
     marketData?.asset_info?.exchange === "BSE";
 
-  const currencySymbol = isIndian ? "₹" : "$";
-  const marketCurrency = isIndian ? "INR" : "USD";
+  const marketCurrency = marketData?.asset_info?.currency ?? (isIndian ? "INR" : "USD");
+  const currencySymbol = marketData?.asset_info?.currency_symbol ?? (isIndian ? "₹" : "$");
 
   const candleList = marketData?.data || [];
   const latestCandle = candleList.length > 0 ? candleList[candleList.length - 1] : null;
@@ -109,7 +90,7 @@ export default function AssetTerminalPage() {
   const dataStatus = status === "LIVE" ? "Live" : status === "MARKET_CLOSED" ? "Market Closed"
     : price ? "Delayed" : "Unavailable";
   const rule = quote ? priceRule(quote, style) : null;
-  const outlook = price && !loading ? readOutlook(signalData, symbol, style, interval) : null;
+  const forecast = price && !loading ? marketData?.forecast : null;
   const hasStatements = fundData?.asset_id === symbol && fundData.data_status !== "UNAVAILABLE"
     && marketData?.asset_info?.asset_type !== "CRYPTO";
   const metrics = hasStatements ? fundData?.metrics : null;
@@ -189,7 +170,7 @@ export default function AssetTerminalPage() {
               ) : price !== null && price > 0 ? (
                 marketCurrency === "INR"
                   ? `₹${price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                  : `$${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : `${currencySymbol}${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
               ) : (
                 <span className="text-sm font-normal text-muted-foreground">Price unavailable</span>
               )}
@@ -224,25 +205,30 @@ export default function AssetTerminalPage() {
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Technical outlook interval · {interval}. Price-change thresholds vary by trading style.
+            Style changes the price-change threshold. The trained models use daily bars.
           </p>
         </div>
         <TradingStyleSelector compact={true} />
       </div>
 
-      {outlook ? (
-        <AIOutlook
-          symbol={symbol}
-          signal={outlook.signal}
-          confidence={outlook.confidence}
-          regime={outlook.regime}
-          riskLevel={outlook.risk_level}
-          explanation={outlook.explanation}
-          bullishProb={outlook.bullish_probability}
-          bearishProb={outlook.bearish_probability}
-          sidewaysProb={outlook.sideways_probability}
-          source={interval}
-        />
+      {forecast ? (
+        <section className="p-6 rounded-xl bg-surface border border-border space-y-4">
+          <h2 className="text-lg font-semibold">{forecast.model} direction forecast</h2>
+          <p className="text-xs text-muted-foreground">Daily data through {forecast.as_of.slice(0, 10)} · Model estimates for the close relative to the latest daily bar. The current bar may still change.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {forecast.horizons.map(({ days, up }) => (
+              <div key={days} className="p-4 rounded-lg bg-background border border-border space-y-2">
+                <div className="text-xs text-muted-foreground">{days} trading {days === 1 ? "day" : "days"} ahead</div>
+                <div className="font-mono text-sm">Higher {(100 * up).toFixed(1)}% · Flat or lower {(100 * (1 - up)).toFixed(1)}%</div>
+                <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                  <div className="h-full bg-accent" style={{ width: (up * 100) + "%" }} />
+                </div>
+              </div>
+            ))}
+          </div>
+          {rule && <p className="text-xs text-muted-foreground">Price-change rule · {rule.direction} ({rule.change.toFixed(2)}% vs. reference, ±{rule.threshold}% threshold)</p>}
+          <p className="text-xs text-muted-foreground">These estimates are experimental. Their accuracy on future prices is unverified.</p>
+        </section>
       ) : (
         <div role="status" className="p-6 rounded-xl bg-surface border border-border text-muted-foreground">
           <p>Signal unavailable</p>
@@ -286,7 +272,7 @@ export default function AssetTerminalPage() {
           roe={metrics?.roe}
           debtToEquity={metrics?.debt_to_equity}
           netMargin={metrics?.net_margin}
-          summary={metrics ? fundData?.nlp_summary?.financial_summary : undefined}
+          summary={fundData?.data_status === "NOT_APPLICABLE" ? "Company financial statements do not apply to this asset." : metrics ? fundData?.nlp_summary?.financial_summary : undefined}
         />
       </div>
 
