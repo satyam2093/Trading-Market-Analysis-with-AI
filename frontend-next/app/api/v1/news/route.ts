@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     timestamp: new Date().toISOString(),
     count: articles.length,
     symbol: symbol || "MARKET",
-    data_status: articles.length > 0 ? "LIVE" : "UNAVAILABLE",
+    data_status: articles.length > 0 ? "AVAILABLE" : "UNAVAILABLE",
     articles,
   });
 }

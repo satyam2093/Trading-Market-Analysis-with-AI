@@ -6,14 +6,15 @@ import Link from "next/link";
 import { ArrowLeft, Sparkles, Activity, ShieldAlert, TrendingUp, TrendingDown } from "lucide-react";
 
 import { fetchMarketData, fetchEnsembleSignal, fetchFundamentals } from "@/lib/api";
-import { useMarketWebSocket, usePredictionWebSocket } from "@/lib/useWebSocket";
+import { useMarketWebSocket } from "@/lib/useWebSocket";
 import { useTradingStyle } from "@/context/TradingStyleContext";
 import TradingStyleSelector from "@/components/trading/TradingStyleSelector";
 import TradingViewChart from "@/components/charts/TradingViewChart";
 import AIOutlook from "@/components/ai/AIOutlook";
 import TechnicalSummary from "@/components/technical/TechnicalSummary";
 import FundamentalsIntelligence from "@/components/fundamentals/FundamentalsIntelligence";
-import ModelConsensus from "@/components/ai/ModelConsensus";
+import { quoteStatus, priceRule, validPrice } from "@/lib/quote";
+import { readOutlook } from "@/lib/outlook";
 import type { MarketDataResponse, FundamentalsResponse } from "@/types/market";
 
 export default function AssetTerminalPage() {
@@ -22,51 +23,61 @@ export default function AssetTerminalPage() {
   const symbol = decodeURIComponent(rawSymbol).toUpperCase();
 
   const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
-  const [signalData, setSignalData] = useState<any>(null);
+  const [signalData, setSignalData] = useState<unknown>(null);
   const [fundData, setFundData] = useState<FundamentalsResponse | null>(null);
-  const [timeframe, setTimeframe] = useState("all");
+  const [timeframe, setTimeframe] = useState("1d");
   const [loading, setLoading] = useState(true);
 
   // Real-time WebSocket streams for this exact symbol
   const { marketData: wsMarket, connectionState } = useMarketWebSocket(symbol, timeframe);
-  const { predictionData: wsPrediction } = usePredictionWebSocket(symbol);
 
   const { style, styleInfo } = useTradingStyle();
 
+  const interval = styleInfo.defaultTimeframe;
+
   useEffect(() => {
     let active = true;
-    async function loadData() {
-      setLoading(true);
-      const [mRes, sRes, fRes] = await Promise.all([
-        fetchMarketData(symbol, timeframe),
-        fetchEnsembleSignal(symbol, timeframe, style),
-        fetchFundamentals(symbol),
-      ]);
-      if (active) {
-        setMarketData(mRes);
-        setSignalData(sRes);
-        setFundData(fRes);
-        setLoading(false);
-      }
+    setSignalData(null);
+    async function refresh() {
+      const result = await fetchEnsembleSignal(symbol, interval, style);
+      if (active) setSignalData(result);
     }
-    loadData();
-
-    // Periodic live feed update for serverless Vercel environments
-    const pollTimer = setInterval(() => {
-      if (active) {
-        fetchMarketData(symbol, timeframe).then((res) => {
-          if (active && res?.data) {
-            setMarketData(res);
-          }
-        });
-      }
-    }, 4000);
-
+    refresh();
+    const timer = setInterval(refresh, 30000);
     return () => {
       active = false;
-      clearInterval(pollTimer);
+      clearInterval(timer);
     };
-  }, [symbol, timeframe, style]);
+  }, [symbol, interval, style]);
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setLoading(true);
+    setMarketData(null);
+    setFundData(null);
+    fetchFundamentals(symbol).then(result => {
+      if (active) setFundData(result);
+    });
+    async function refresh() {
+      const result = await fetchMarketData(symbol, timeframe);
+      if (!active) return;
+      setMarketData(result);
+      setLoading(false);
+      timer = setTimeout(refresh, 4000);
+    }
+    refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [symbol, timeframe]);
+
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Determine market currency: Indian market assets should display INR as Rs, international assets stay in USD.
   const isIndian =
@@ -89,50 +100,34 @@ export default function AssetTerminalPage() {
   const candleList = marketData?.data || [];
   const latestCandle = candleList.length > 0 ? candleList[candleList.length - 1] : null;
 
-  // Real price: ignore zero-value websocket ticks and prefer the valid candle data if available.
-  const isMatchingWs = wsMarket?.symbol?.toUpperCase() === symbol;
-  const price = (() => {
-    if (isMatchingWs && typeof wsMarket?.price === "number" && wsMarket.price > 0) {
-      return wsMarket.price;
-    }
-    if (typeof latestCandle?.close === "number" && latestCandle.close > 0) {
-      return latestCandle.close;
-    }
-    return null;
-  })();
+  const tick = connectionState === "CONNECTED" && wsMarket?.symbol?.toUpperCase() === symbol
+    && quoteStatus(wsMarket, now) !== "UNAVAILABLE" ? wsMarket : null;
+  const quote = quoteStatus(marketData?.quote, now) === "LIVE" ? marketData?.quote : (tick ?? marketData?.quote);
+  const status = quoteStatus(quote, now);
+  const price = status !== "UNAVAILABLE" && validPrice(quote?.price) ? quote.price
+    : validPrice(latestCandle?.close) ? latestCandle.close : null;
+  const dataStatus = status === "LIVE" ? "Live" : status === "MARKET_CLOSED" ? "Market Closed"
+    : price ? "Delayed" : "Unavailable";
+  const rule = quote ? priceRule(quote, style) : null;
+  const outlook = price && !loading ? readOutlook(signalData, symbol, style, interval) : null;
+  const hasStatements = fundData?.asset_id === symbol && fundData.data_status !== "UNAVAILABLE"
+    && marketData?.asset_info?.asset_type !== "CRYPTO";
+  const metrics = hasStatements ? fundData?.metrics : null;
 
-  // Compute market status label strictly adhering to real feed conditions
-  const dataStatus: "Live" | "Delayed" | "Market Closed" | "Reconnecting" | "Unavailable" = (() => {
-    if (connectionState === "RECONNECTING") return "Reconnecting";
-    if (loading) return "Unavailable";
-    const statusRaw = (wsMarket?.market_status || wsMarket?.data_status || marketData?.data_status || "").toUpperCase();
-    if (statusRaw === "MARKET_CLOSED" || statusRaw === "CLOSED") return "Market Closed";
-    if (statusRaw === "DELAYED") return "Delayed";
-    if (connectionState === "CONNECTED" && isMatchingWs && typeof wsMarket?.price === "number" && wsMarket.price > 0 && wsMarket?.data_status === "LIVE") {
-      return "Live";
-    }
-    if (price && price > 0) {
-      return statusRaw === "LIVE" ? "Live" : "Delayed";
-    }
-    return "Unavailable";
-  })();
-
-  const signal = wsPrediction?.signal || signalData?.analysis?.signal || "BUY";
-  const confidence = wsPrediction?.confidence || (signalData?.analysis?.confidence ? Math.round(signalData.analysis.confidence * 100) : 82);
-  const regime = wsPrediction?.regime || signalData?.analysis?.regime || "BULLISH";
-  const riskLevel = wsPrediction?.risk_level || signalData?.analysis?.risk_level || "MEDIUM";
-
-  // Compute real technical indicators from candle data
-  let computedTrend = "Bullish Trend";
-  let computedMomentum = "Positive Momentum";
-  let computedVolatility = "Moderate (18.4%)";
-  let computedVolume = "Above 20-day Average (+14%)";
-  let supportPrice = price && price > 0 ? Math.round(price * 0.945 * 100) / 100 : 0;
-  let resistancePrice = price && price > 0 ? Math.round(price * 1.055 * 100) / 100 : 0;
-  let rsiValue = 56.4;
+  let computedTrend, computedMomentum, computedVolatility, computedVolume;
+  let supportPrice = 0;
+  let resistancePrice = 0;
+  let rsiValue;
 
   if (latestCandle) {
-    if (latestCandle.rsi_14 !== undefined) rsiValue = Math.round(latestCandle.rsi_14 * 10) / 10;
+    if (latestCandle.rsi_14 != null && Number.isFinite(latestCandle.rsi_14)) {
+      rsiValue = Math.round(latestCandle.rsi_14 * 10) / 10;
+      computedMomentum = rsiValue > 50 ? "RSI above 50" : rsiValue < 50 ? "RSI below 50" : "Neutral";
+    }
+    if (candleList.length >= 21 && Number.isFinite(latestCandle.volume)) {
+      const avg = candleList.slice(-21, -1).reduce((sum, bar) => sum + bar.volume, 0) / 20;
+      if (avg > 0) computedVolume = (latestCandle.volume / avg).toFixed(2) + "× prior 20-bar average";
+    }
     if (latestCandle.ema_20 && latestCandle.ema_50) {
       computedTrend = latestCandle.close >= latestCandle.ema_20 && latestCandle.ema_20 >= latestCandle.ema_50
         ? "Strong Bullish Uptrend"
@@ -140,7 +135,7 @@ export default function AssetTerminalPage() {
         ? "Bearish Downtrend"
         : "Consolidation / Sideways";
     }
-    if (latestCandle.volatility_20 !== undefined) {
+    if (latestCandle.volatility_20 != null) {
       computedVolatility = `${latestCandle.volatility_20 > 0.3 ? "Elevated" : "Moderate"} (${(latestCandle.volatility_20 * 100).toFixed(1)}%)`;
     }
     if (candleList.length >= 5) {
@@ -174,7 +169,7 @@ export default function AssetTerminalPage() {
               {symbol}
             </h1>
             <span className="px-3 py-1 rounded-full text-xs font-mono bg-background/90 border border-border/80 text-foreground font-semibold shadow-sm">
-              {marketData?.asset_info?.asset_type || (isIndian ? "STOCK (NSE)" : "CRYPTO")}
+              {marketData?.asset_info?.asset_type || "ASSET"}
             </span>
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground font-normal">
@@ -186,7 +181,7 @@ export default function AssetTerminalPage() {
         <div className="flex items-center gap-6">
           <div className="text-left md:text-right">
             <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider block">
-              Current Live Price
+              Latest available price
             </span>
             <span className="text-3xl sm:text-4xl font-mono font-bold text-foreground tabular-nums tracking-tight">
               {loading ? (
@@ -208,8 +203,6 @@ export default function AssetTerminalPage() {
                   ? "bg-bullish animate-pulse pulse-indicator-live"
                   : dataStatus === "Market Closed"
                   ? "bg-muted-foreground"
-                  : dataStatus === "Reconnecting"
-                  ? "bg-warning animate-ping"
                   : dataStatus === "Delayed"
                   ? "bg-warning"
                   : "bg-bearish"
@@ -231,30 +224,40 @@ export default function AssetTerminalPage() {
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Model emphasis: Primary ({styleInfo.modelEmphasis.primary}), Secondary ({styleInfo.modelEmphasis.secondary}), News Half-Life ({styleInfo.newsHalfLife}).
+            Technical outlook interval · {interval}. Price-change thresholds vary by trading style.
           </p>
         </div>
         <TradingStyleSelector compact={true} />
       </div>
 
-      {/* AI Outlook Component with Real Analysis */}
-      <AIOutlook
-        symbol={symbol}
-        signal={signal}
-        confidence={confidence}
-        regime={regime}
-        riskLevel={riskLevel}
-        explanation={signalData?.analysis?.explanation}
-        bullishProb={signalData?.analysis?.bullish_probability}
-        bearishProb={signalData?.analysis?.bearish_probability}
-        sidewaysProb={signalData?.analysis?.sideways_probability}
-      />
+      {outlook ? (
+        <AIOutlook
+          symbol={symbol}
+          signal={outlook.signal}
+          confidence={outlook.confidence}
+          regime={outlook.regime}
+          riskLevel={outlook.risk_level}
+          explanation={outlook.explanation}
+          bullishProb={outlook.bullish_probability}
+          bearishProb={outlook.bearish_probability}
+          sidewaysProb={outlook.sideways_probability}
+          source={interval}
+        />
+      ) : (
+        <div role="status" className="p-6 rounded-xl bg-surface border border-border text-muted-foreground">
+          <p>Signal unavailable</p>
+          {rule && <p className="mt-2 text-sm">
+            Price-change rule · {rule.direction} ({rule.change.toFixed(2)}% vs. reference, ±{rule.threshold}% threshold).
+            This describes past price movement.
+          </p>}
+        </div>
+      )}
 
       {/* Real-Time TradingView Candlestick Chart */}
       <TradingViewChart
         symbol={symbol}
         data={marketData?.data}
-        liveTick={isMatchingWs ? wsMarket : null}
+        liveTick={quote === tick ? tick : null}
         streamState={connectionState}
         currencySymbol={currencySymbol}
         timeframe={timeframe}
@@ -277,21 +280,16 @@ export default function AssetTerminalPage() {
           currencySymbol={currencySymbol}
         />
         <FundamentalsIntelligence
-          score={fundData?.metrics?.score || 82}
-          peRatio={fundData?.metrics?.pe_ratio}
-          pbRatio={fundData?.metrics?.pb_ratio}
-          roe={fundData?.metrics?.roe}
-          debtToEquity={fundData?.metrics?.debt_to_equity}
-          netMargin={fundData?.metrics?.net_margin}
-          summary={fundData?.nlp_summary?.financial_summary}
+          score={metrics?.fundamental_score ?? metrics?.score}
+          peRatio={metrics?.pe_ratio}
+          pbRatio={metrics?.pb_ratio}
+          roe={metrics?.roe}
+          debtToEquity={metrics?.debt_to_equity}
+          netMargin={metrics?.net_margin}
+          summary={metrics ? fundData?.nlp_summary?.financial_summary : undefined}
         />
       </div>
 
-      {/* 8 AI Model Consensus & Transparency with Dynamic Breakdown */}
-      <ModelConsensus
-        modelsBreakdown={signalData?.models_breakdown}
-        consensusConfidence={confidence}
-      />
     </div>
   );
 }

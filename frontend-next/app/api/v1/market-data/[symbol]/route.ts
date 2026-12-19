@@ -10,17 +10,19 @@ export async function GET(
   const symbol = params.symbol || "BTC";
   const { searchParams } = new URL(request.url);
   const limit = parseInt(searchParams.get("limit") || "100", 10);
-  const timeframe = searchParams.get("timeframe") || "1d";
 
-  const ohlcv = await fetchOHLCVFromServer(symbol, limit);
-  const live = await fetchLiveQuoteFromServer(symbol);
+  const [ohlcv, live] = await Promise.all([
+    fetchOHLCVFromServer(symbol, limit),
+    fetchLiveQuoteFromServer(symbol),
+  ]);
 
   return NextResponse.json({
     asset_info: ohlcv.meta,
-    timeframe,
+    timeframe: "1d",
+    quote: live,
     data_status: ohlcv.data_status,
     market_status: live.data_status,
-    last_updated: new Date().toISOString(),
+    last_updated: live.provider_timestamp ?? ohlcv.data.at(-1)?.timestamp ?? null,
     data: ohlcv.data,
   });
 }

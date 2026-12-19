@@ -25,6 +25,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useTradingStyle } from "@/context/TradingStyleContext";
 import TradingStyleSelector from "@/components/trading/TradingStyleSelector";
 import NewsImpactPanel from "@/components/news/NewsImpactPanel";
+import { quoteStatus, priceRule } from "@/lib/quote";
 import type { MarketOverviewItem } from "@/types/market";
 
 interface FeaturedAsset {
@@ -37,10 +38,6 @@ interface FeaturedAsset {
   currency_symbol: string;
   exchange: string;
   asset_type: string;
-  signal: string;
-  confidence: number;
-  regime: string;
-  risk_level: string;
   data_status: string;
 }
 
@@ -98,56 +95,12 @@ function cleanSummaryDisplay(summary?: string, title?: string, category?: string
   return clean;
 }
 
-const DEFAULT_GLOBAL_CENTERS = {
-  india: [
-    { symbol: "NIFTY50", name: "NIFTY 50", price: 25790.25, change: 112.4, change_pct: 0.44, currency: "INR", currency_symbol: "₹", exchange: "NSE" },
-    { symbol: "SENSEX", name: "BSE SENSEX", price: 84544.31, change: 384.2, change_pct: 0.46, currency: "INR", currency_symbol: "₹", exchange: "BSE" },
-    { symbol: "BANKNIFTY", name: "NIFTY Bank", price: 56606.55, change: 134.6, change_pct: 0.24, currency: "INR", currency_symbol: "₹", exchange: "NSE" },
-  ],
-  us: [
-    { symbol: "SP500", name: "S&P 500", price: 7656.98, change: 65.28, change_pct: 0.86, currency: "USD", currency_symbol: "$", exchange: "SNP" },
-    { symbol: "NASDAQ", name: "NASDAQ Composite", price: 23150.45, change: 198.3, change_pct: 0.86, currency: "USD", currency_symbol: "$", exchange: "NASDAQ" },
-    { symbol: "DOW", name: "Dow Jones Industrial", price: 45890.12, change: 215.1, change_pct: 0.47, currency: "USD", currency_symbol: "$", exchange: "DJI" },
-  ],
-  china: [
-    { symbol: "SHANGHAI", name: "Shanghai Composite", price: 3888.11, change: -46.29, change_pct: -1.18, currency: "CNY", currency_symbol: "¥", exchange: "SSE" },
-    { symbol: "HANGSENG", name: "Hang Seng Index", price: 24310.85, change: 82.4, change_pct: 0.34, currency: "HKD", currency_symbol: "HK$", exchange: "HKEX" },
-  ],
-  russia: [
-    { symbol: "MOEX", name: "MOEX Russia Index", price: 2222.51, change: -4.14, change_pct: -0.19, currency: "RUB", currency_symbol: "₽", exchange: "MCX" },
-  ],
-  global: [
-    { symbol: "FTSE100", name: "FTSE 100 Index", price: 8840.12, change: 18.5, change_pct: 0.21, currency: "GBP", currency_symbol: "£", exchange: "LSE" },
-    { symbol: "NIKKEI225", name: "Nikkei 225 Index", price: 39680.5, change: -120.4, change_pct: -0.3, currency: "JPY", currency_symbol: "¥", exchange: "TSE" },
-    { symbol: "BTC", name: "Bitcoin", price: 76768.0, change: -572.95, change_pct: -0.74, currency: "USD", currency_symbol: "$", exchange: "BINANCE" },
-  ],
-};
-
-function MicroSparkline({ isPositive }: { isPositive: boolean }) {
-  const points = isPositive
-    ? "0,20 10,18 20,22 30,15 40,17 50,11 60,13 70,8 80,4"
-    : "0,6 10,8 20,5 30,12 40,10 50,16 60,14 70,19 80,22";
-
-  return (
-    <svg className="w-20 h-6 overflow-visible" viewBox="0 0 80 24" fill="none">
-      <polyline
-        fill="none"
-        stroke={isPositive ? "hsl(var(--bullish))" : "hsl(var(--bearish))"}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={points}
-      />
-    </svg>
-  );
-}
-
 export default function HomePage() {
   const { isAuthenticated, openAuth, authLoading } = useAuth();
   const { style, styleInfo } = useTradingStyle();
 
   const [indices, setIndices] = useState<MarketOverviewItem[]>([]);
-  const [centers, setCenters] = useState<any>(DEFAULT_GLOBAL_CENTERS);
+  const [centers, setCenters] = useState<any>(null);
   const [selectedRegion, setSelectedRegion] = useState<string>("ALL");
 
   const [featured, setFeatured] = useState<FeaturedAsset[]>([]);
@@ -157,30 +110,33 @@ export default function HomePage() {
   const [loadingNews, setLoadingNews] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
 
+  // Age the displayed status even while a provider request is pending.
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+
   const refreshMarketData = () => {
     // 1. Fetch Real Market Overview & Global Centers
     fetchMarketOverview().then((res: any) => {
-      if (res?.indices && res.indices.length > 0) {
-        setIndices(res.indices);
-      }
-      if (res?.centers) {
-        setCenters(res.centers);
-      }
+      setIndices(res?.indices ?? []);
+      setCenters(res?.centers ?? (res?.indices?.length ? { global: res.indices } : null));
     });
 
     // 2. Fetch Featured Assets & Signals
     fetchFeaturedAssets().then((res) => {
       if (res?.assets && res.assets.length > 0) {
         setFeatured(res.assets);
+      } else {
+        setFeatured([]);
       }
       setLoadingFeatured(false);
     });
 
     // 3. Fetch Real Breaking Financial News
     fetchMarketNews(6).then((res) => {
-      if (res?.articles && res.articles.length > 0) {
-        setNews(res.articles);
-      }
+      setNews(res?.articles ?? []);
       setLoadingNews(false);
       setLastRefreshed(new Date().toLocaleTimeString());
     });
@@ -198,12 +154,12 @@ export default function HomePage() {
   }, []);
 
   const pipelineStages = [
-    { num: "01", name: "MARKET DATA", desc: "Sub-millisecond ticks, multi-exchange order books, and OHLCV bars with zero simulated data." },
-    { num: "02", name: "STRUCTURE", desc: "17 deterministic candlestick patterns, multi-timeframe moving averages, and dynamic support/resistance channels." },
-    { num: "03", name: "FUNDAMENTALS", desc: "Audited balance sheet ratios, debt-to-equity scoring, valuation multiples, and cash flow health." },
-    { num: "04", name: "NEWS SENTIMENT", desc: "Real-time natural language processing on global financial wire reports with exponential half-life decay." },
-    { num: "05", name: "INTELLIGENCE", desc: "8 specialized models: XGBoost regimes, PyTorch Bi-LSTM, Temporal Transformers, and Graph Neural Networks." },
-    { num: "06", name: "DECISION ENGINE", desc: "Multi-model ensemble consensus with Value-at-Risk (VaR 95%) and style-adaptive risk parameters." },
+    { num: "01", name: "MARKET DATA", desc: "Quotes and historical bars from available market data providers." },
+    { num: "02", name: "STRUCTURE", desc: "Recent highs, lows and momentum from available bars." },
+    { num: "03", name: "FUNDAMENTALS", desc: "Financial ratios are shown when the backend provides statement data." },
+    { num: "04", name: "NEWS SENTIMENT", desc: "Recent headlines weighted by publication time and trading horizon." },
+    { num: "05", name: "INTELLIGENCE", desc: "Price changes are compared with a threshold for the selected trading style." },
+    { num: "06", name: "DECISION ENGINE", desc: "The technical outlook uses weighted indicator rules when the analysis service is available." },
   ];
 
   // Helper to compile region cards
@@ -244,12 +200,12 @@ export default function HomePage() {
 
         <div className="max-w-4xl space-y-7">
           <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-surface/90 border border-border/80 text-xs font-mono text-muted-foreground shadow-lg backdrop-blur-md">
-            <span className="w-2 h-2 rounded-full bg-bullish animate-pulse pulse-indicator-live" />
+            <span className="w-2 h-2 rounded-full bg-muted-foreground" />
             <span className="font-semibold text-foreground tracking-wide">NEXQUANT INSTITUTIONAL v2.5</span>
             <span className="text-muted-foreground/40">|</span>
-            <span className="text-accent font-medium">8-MODEL AI HORIZON ENSEMBLE</span>
+            <span className="text-accent font-medium">MARKET ANALYSIS</span>
             {lastRefreshed && (
-              <span className="text-[10px] text-muted-foreground/70 hidden sm:inline">· Synced {lastRefreshed}</span>
+              <span className="text-[10px] text-muted-foreground/70 hidden sm:inline">· Checked {lastRefreshed}</span>
             )}
           </div>
 
@@ -318,27 +274,27 @@ export default function HomePage() {
               href="/news"
               className="inline-flex items-center gap-2 px-4 py-3.5 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
             >
-              <Newspaper className="w-4 h-4 text-accent" /> Live Financial Wire →
+              <Newspaper className="w-4 h-4 text-accent" /> Financial Wire →
             </Link>
           </div>
 
           {/* Quick Metrics Barometer */}
           <div className="pt-8 grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-border/60">
             <div className="p-4 rounded-xl bg-surface/60 border border-border/60 glass-card-static">
-              <span className="block text-2xl font-mono font-bold text-foreground">35+</span>
-              <span className="text-xs font-mono text-muted-foreground">Active Market Assets</span>
+              <span className="block text-2xl font-mono font-bold text-foreground">{indices.filter(item => quoteStatus(item) !== "UNAVAILABLE").length}</span>
+              <span className="text-xs font-mono text-muted-foreground">Ticker quotes available</span>
             </div>
             <div className="p-4 rounded-xl bg-surface/60 border border-border/60 glass-card-static">
-              <span className="block text-2xl font-mono font-bold text-foreground">&lt; 50ms</span>
-              <span className="text-xs font-mono text-muted-foreground">Ticker Processing Latency</span>
+              <span className="block text-2xl font-mono font-bold text-foreground">30s</span>
+              <span className="text-xs font-mono text-muted-foreground">Refresh interval</span>
             </div>
             <div className="p-4 rounded-xl bg-surface/60 border border-border/60 glass-card-static">
-              <span className="block text-2xl font-mono font-bold text-bullish">100%</span>
-              <span className="text-xs font-mono text-muted-foreground">Authentic Live Quotes</span>
+              <span className="block text-2xl font-mono font-bold text-bullish">{indices.filter(item => quoteStatus(item) === "LIVE").length}</span>
+              <span className="text-xs font-mono text-muted-foreground">Fresh ticker quotes</span>
             </div>
             <div className="p-4 rounded-xl bg-surface/60 border border-border/60 glass-card-static">
-              <span className="block text-2xl font-mono font-bold text-accent">8 Models</span>
-              <span className="text-xs font-mono text-muted-foreground">Multi-Horizon AI</span>
+              <span className="block text-2xl font-mono font-bold text-accent">{styleInfo.defaultTimeframe}</span>
+              <span className="text-xs font-mono text-muted-foreground">Analysis interval</span>
             </div>
           </div>
         </div>
@@ -351,9 +307,9 @@ export default function HomePage() {
 
         <div className="flex items-center">
           <div className="px-5 shrink-0 flex items-center gap-2 border-r border-border/80 z-20 bg-surface/95 pr-6">
-            <span className="w-2 h-2 rounded-full bg-bullish animate-pulse pulse-indicator-live" />
+            <span className="w-2 h-2 rounded-full bg-muted-foreground" />
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-accent" /> LIVE TICKER:
+              <Activity className="w-3.5 h-3.5 text-accent" /> MARKETS
             </span>
           </div>
 
@@ -370,7 +326,7 @@ export default function HomePage() {
                 const priceStr =
                   typeof item.price === "number" && item.price > 0
                     ? `${currSymbol}${item.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                    : "Connecting...";
+                    : "Unavailable";
 
                 return (
                   <Link
@@ -382,7 +338,7 @@ export default function HomePage() {
                       {item.symbol}
                     </span>
                     <span className="tabular-nums font-medium text-foreground/90">{priceStr}</span>
-                    {item.change_pct !== undefined && !isNaN(item.change_pct) && (
+                    {item.price > 0 && Number.isFinite(item.change_pct) && (
                       <span className={`inline-flex items-center tabular-nums font-semibold px-1.5 py-0.2 rounded text-[11px] ${
                         isPositive ? "text-bullish bg-bullish/10" : "text-bearish bg-bearish/10"
                       }`}>
@@ -391,7 +347,7 @@ export default function HomePage() {
                       </span>
                     )}
                     <span className="text-[9px] text-muted-foreground/60 px-1.5 py-0.2 rounded bg-background border border-border/60">
-                      {(item as any).data_status || "LIVE"}
+                      {quoteStatus(item)}
                     </span>
                   </Link>
                 );
@@ -415,7 +371,7 @@ export default function HomePage() {
               Major World Indices & Growth Metrics
             </h2>
             <p className="text-sm text-muted-foreground">
-              Real-time benchmarks across India (Sensex, Nifty, Bank Nifty), US, China, Russia, and Europe
+              Latest available benchmarks across India (Sensex, Nifty, Bank Nifty), US, China, Russia, and Europe
             </p>
           </div>
 
@@ -439,13 +395,14 @@ export default function HomePage() {
 
         {/* Global Market Cards Grid with Glow & Sparklines */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {!displayedCenters.length && <p className="text-muted-foreground">No market quotes available.</p>}
           {displayedCenters.map((item: any) => {
             const isPos = (item.change_pct || 0) >= 0;
             const curr = item.currency_symbol || (item.currency === "INR" ? "₹" : "$");
             const priceStr =
               typeof item.price === "number" && item.price > 0
                 ? `${curr}${item.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                : "Connecting...";
+                : "Unavailable";
 
             return (
               <Link
@@ -478,7 +435,7 @@ export default function HomePage() {
                       <div className="text-2xl font-mono font-bold text-foreground tabular-nums tracking-tight">
                         {priceStr}
                       </div>
-                      {item.change_pct !== undefined && !isNaN(item.change_pct) && (
+                      {item.price > 0 && Number.isFinite(item.change_pct) && (
                         <div className={`text-xs font-mono font-semibold flex items-center gap-1 pt-1 ${isPos ? "text-bullish" : "text-bearish"}`}>
                           {isPos ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
                           <span>
@@ -490,23 +447,12 @@ export default function HomePage() {
                         </div>
                       )}
                     </div>
-
-                    {/* Micro Sparkline Curve */}
-                    <div className="shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
-                      <MicroSparkline isPositive={isPos} />
-                    </div>
                   </div>
                 </div>
 
                 <div className="pt-3 border-t border-border/60 flex items-center justify-between text-xs font-mono">
                   <span className="text-muted-foreground">MARKET STATUS</span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
-                    isPos
-                      ? "bg-bullish/10 text-bullish border-bullish/30"
-                      : "bg-bearish/10 text-bearish border-bearish/30"
-                  }`}>
-                    {isPos ? "EXPANDING" : "CONTRACTING"}
-                  </span>
+                  <span>{quoteStatus(item)}</span>
                 </div>
               </Link>
             );
@@ -523,13 +469,13 @@ export default function HomePage() {
               <span className="text-xs font-mono font-semibold text-muted-foreground uppercase tracking-wider">
                 REAL-WORLD FINANCIAL MEDIA PULSE
               </span>
-              <span className="w-2 h-2 rounded-full bg-bullish animate-pulse pulse-indicator-live" />
+              <span className="w-2 h-2 rounded-full bg-muted-foreground" />
             </div>
             <h2 className="text-2xl sm:text-4xl font-semibold text-foreground tracking-tight pt-1 text-gradient-hero">
-              Live Breaking Market Headlines
+              Latest Market Headlines
             </h2>
             <p className="text-sm text-muted-foreground">
-              Recent real-time reporting with editorial photography from Economic Times, Reuters, MarketWatch, and Bloomberg
+              Headlines from financial publishers. Some images are illustrative.
             </p>
           </div>
 
@@ -630,7 +576,7 @@ export default function HomePage() {
             ))
           ) : (
             <div className="col-span-full p-8 rounded-2xl bg-surface border border-border text-center text-sm text-muted-foreground">
-              Connecting to live financial wire feeds...
+              News unavailable.
             </div>
           )}
         </div>
@@ -654,7 +600,7 @@ export default function HomePage() {
             Tailor NexQuant to Your Trading Style
           </h2>
           <p className="text-sm text-muted-foreground max-w-2xl">
-            Choose your execution horizon. Models instantly recalibrate target windows, feature lookbacks, stop-loss formulas, and news decay half-lives.
+            Select a horizon to adjust the analysis interval, price-change threshold and news weighting.
           </p>
         </div>
 
@@ -672,10 +618,10 @@ export default function HomePage() {
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight text-gradient-hero">
-              Top Assets & Horizon Consensus Signals
+              Featured Markets
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Multi-model ensemble consensus evaluated in real time from live provider feeds ({styleInfo.defaultTimeframe} timeframe)
+              Latest available quotes and changes from the provider reference price
             </p>
           </div>
           <Link href="/discover" className="text-xs font-mono text-accent hover:underline flex items-center gap-1">
@@ -694,12 +640,13 @@ export default function HomePage() {
             ))
           ) : featured.length > 0 ? (
             featured.map((asset) => {
+              const rule = priceRule(asset, style);
               const isPositive = asset.change_pct >= 0;
               const currSymbol = asset.currency_symbol || (asset.currency === "INR" || asset.symbol.includes(".NS") ? "₹" : "$");
               const formattedPrice =
                 asset.price > 0
                   ? `${currSymbol}${asset.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                  : "Connecting...";
+                  : "Unavailable";
 
               return (
                 <Link
@@ -724,44 +671,24 @@ export default function HomePage() {
                       <div className="text-2xl font-mono font-bold text-foreground tabular-nums">
                         {formattedPrice}
                       </div>
-                      {asset.change_pct !== undefined && !isNaN(asset.change_pct) && (
+                      {asset.price > 0 && Number.isFinite(asset.change_pct) && (
                         <div className={`text-xs font-mono flex items-center gap-1 font-semibold ${isPositive ? "text-bullish" : "text-bearish"}`}>
                           {isPositive ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
                           {isPositive ? "+" : ""}
-                          {asset.change_pct.toFixed(2)}% (24h)
+                          {asset.change_pct.toFixed(2)}%
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-border/60 space-y-2.5">
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-muted-foreground">AI SIGNAL</span>
-                      <span className={`font-bold px-2 py-0.5 rounded text-[11px] ${
-                        asset.signal === "BUY"
-                          ? "bg-bullish/10 text-bullish border border-bullish/30"
-                          : asset.signal === "SELL"
-                            ? "bg-bearish/10 text-bearish border border-bearish/30"
-                            : "bg-background text-warning border border-warning/30"
-                      }`}>
-                        {asset.signal}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-muted-foreground">CONFIDENCE</span>
-                      <span className="text-foreground font-semibold">{asset.confidence}%</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-muted-foreground">REGIME</span>
-                      <span className="text-foreground">{asset.regime}</span>
-                    </div>
-                  </div>
+                  {rule && <span className="text-xs font-mono">Price-change rule (±{rule.threshold}%) · {rule.direction}</span>}
+                  <span className="text-xs font-mono text-muted-foreground">{quoteStatus(asset)}</span>
                 </Link>
               );
             })
           ) : (
             <div className="col-span-full p-8 rounded-2xl bg-surface border border-border text-center text-sm text-muted-foreground">
-              Connecting to live intelligence signals...
+              Featured quotes unavailable.
             </div>
           )}
         </div>
@@ -775,7 +702,7 @@ export default function HomePage() {
           </span>
           <h2 className="text-2xl sm:text-4xl font-semibold text-foreground tracking-tight text-gradient-hero">
             Authoritative intelligence. <br />
-            <span className="text-muted-foreground/80 font-light">Processed across six synchronized layers.</span>
+            <span className="text-muted-foreground/80 font-light">How to read the terminal.</span>
           </h2>
         </div>
 
@@ -809,27 +736,27 @@ export default function HomePage() {
                 <span>Zero Fabricated Quotes</span>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                NexQuant strictly avoids mock prices in production. If an exchange feed is closed or delayed, explicit status indicators are raised immediately.
+                If no quote is available, the terminal can show a historical close marked as delayed.
               </p>
             </div>
 
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 text-foreground font-medium text-sm">
                 <CheckCircle2 className="w-4 h-4 text-bullish shrink-0" />
-                <span>Value-at-Risk Guardrails</span>
+                <span>Quote freshness</span>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Historical Value-at-Risk (95% VaR) and maximum expected drawdown are computed continuously. Signals automatically downgrade when volatility surges.
+                A LIVE badge requires a provider timestamp within the last 60 seconds.
               </p>
             </div>
 
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 text-foreground font-medium text-sm">
                 <CheckCircle2 className="w-4 h-4 text-bullish shrink-0" />
-                <span>Full Model Transparency</span>
+                <span>Price-change rules</span>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Every ensemble prediction reveals underlying consensus across XGBoost, Bi-LSTM, Temporal Transformers, and NLP sentiment so traders can verify rationale.
+                Price-change labels describe past movement. They do not predict future returns.
               </p>
             </div>
           </div>

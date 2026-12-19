@@ -1,5 +1,6 @@
+import { quoteStatus, validPrice } from "./quote";
 /**
- * Server-side market data, global indices, and ensemble intelligence service.
+ * Server-side market data, and global indices service.
  * Powers Next.js API routes on Vercel serverless runtime.
  * Strictly zero fabricated or simulated quotes.
  */
@@ -17,7 +18,8 @@ export interface MarketAssetQuote {
   asset_type: "STOCK" | "CRYPTO" | "ETF" | "INDEX";
   assetType?: "STOCK" | "CRYPTO" | "ETF" | "INDEX";
   data_status: "LIVE" | "DELAYED" | "MARKET_CLOSED" | "UNAVAILABLE";
-  timestamp: string;
+  timestamp: string | null;
+  provider_timestamp: string | null;
   market_status?: "OPEN" | "CLOSED" | "DELAYED";
   region?: string;
 }
@@ -165,7 +167,11 @@ export function resolveAssetMetadata(symbol: string) {
 /**
  * High-speed Binance ticker for crypto pairs
  */
-async function fetchBinanceCryptoQuote(symbol: string): Promise<{ price: number; prevClose: number; change: number; changePct: number } | null> {
+function providerTime(ms: number) {
+  return validPrice(ms) && ms <= 8.64e15 ? new Date(ms).toISOString() : null;
+}
+
+async function fetchBinanceCryptoQuote(symbol: string): Promise<{ price: number; prevClose: number; change: number; changePct: number; time: string | null } | null> {
   try {
     const cleanSym = symbol.toUpperCase().replace("-USD", "").replace("USDT", "");
     const pair = `${cleanSym}USDT`;
@@ -179,10 +185,11 @@ async function fetchBinanceCryptoQuote(symbol: string): Promise<{ price: number;
       const prev = parseFloat(data.prevClosePrice);
       const change = parseFloat(data.priceChange);
       const changePct = parseFloat(data.priceChangePercent);
-      if (!isNaN(last) && last > 0) {
+      if (validPrice(last)) {
         return {
-          price: Math.round(last * 100) / 100,
-          prevClose: Math.round(prev * 100) / 100,
+          price: last,
+          time: providerTime(data.closeTime),
+          prevClose: prev,
           change: Math.round(change * 100) / 100,
           changePct: Math.round(changePct * 100) / 100,
         };
@@ -197,12 +204,13 @@ async function fetchBinanceCryptoQuote(symbol: string): Promise<{ price: number;
 export async function fetchLiveQuoteFromServer(symbol: string): Promise<MarketAssetQuote> {
   const meta = resolveAssetMetadata(symbol);
   const providerSymbol = meta.provider_symbol;
-  const nowIso = new Date().toISOString();
+
 
   // 1. If cryptocurrency, attempt Binance first for instantaneous low-latency execution
   if (meta.asset_type === "CRYPTO") {
     const binanceData = await fetchBinanceCryptoQuote(symbol);
     if (binanceData) {
+      const status = quoteStatus({ price: binanceData.price, provider_timestamp: binanceData.time, data_status: "LIVE" });
       return {
         symbol: meta.symbol,
         name: meta.name,
@@ -215,9 +223,10 @@ export async function fetchLiveQuoteFromServer(symbol: string): Promise<MarketAs
         exchange: "BINANCE",
         asset_type: "CRYPTO",
         assetType: "CRYPTO",
-        data_status: "LIVE",
-        timestamp: nowIso,
-        market_status: "OPEN",
+        data_status: status,
+        timestamp: binanceData.time,
+        provider_timestamp: binanceData.time,
+        market_status: status === "LIVE" ? "OPEN" : "DELAYED",
         region: meta.region,
       };
     }
@@ -249,32 +258,35 @@ export async function fetchLiveQuoteFromServer(symbol: string): Promise<MarketAs
       const yMeta = chartResult.meta;
       const quotes = chartResult.indicators?.quote?.[0];
       const closes: (number | null)[] = quotes?.close || [];
-      const validCloses = closes.filter((c): c is number => typeof c === "number" && !isNaN(c) && c > 0);
-
-      const lastPrice = yMeta.regularMarketPrice || (validCloses.length > 0 ? validCloses[validCloses.length - 1] : null);
-      const prevClose = yMeta.chartPreviousClose || (validCloses.length > 1 ? validCloses[validCloses.length - 2] : lastPrice);
-      const change = lastPrice && prevClose ? lastPrice - prevClose : 0;
-      const changePct = prevClose && prevClose > 0 && change ? (change / prevClose) * 100 : 0;
+      const validCloses = closes.filter(validPrice);
+      const hasQuote = validPrice(yMeta.regularMarketPrice);
+      const lastPrice = hasQuote ? yMeta.regularMarketPrice : validCloses.at(-1);
+      const time = hasQuote ? providerTime(yMeta.regularMarketTime * 1000) : null;
+      const status = quoteStatus({ price: lastPrice, provider_timestamp: time, data_status: "LIVE" });
+      const prevClose = validPrice(yMeta.previousClose) ? yMeta.previousClose : validCloses.at(-2);
+      const change = validPrice(lastPrice) && validPrice(prevClose) ? lastPrice - prevClose : null;
+      const changePct = change != null && prevClose ? change / prevClose * 100 : null;
 
       const currency = yMeta.currency || meta.currency;
       const currencySymbol = resolveCurrencySymbol(currency);
 
-      if (lastPrice && lastPrice > 0) {
+      if (validPrice(lastPrice)) {
         return {
           symbol: meta.symbol,
           name: meta.name,
-          price: Math.round(lastPrice * 100) / 100,
-          previous_close: prevClose ? Math.round(prevClose * 100) / 100 : null,
-          change: change ? Math.round(change * 100) / 100 : 0,
-          change_pct: changePct ? Math.round(changePct * 100) / 100 : 0,
+          price: lastPrice,
+          previous_close: prevClose ?? null,
+          change,
+          change_pct: changePct,
           currency,
           currency_symbol: currencySymbol,
           exchange: meta.exchange,
           asset_type: meta.asset_type,
           assetType: meta.asset_type,
-          data_status: "LIVE",
-          timestamp: nowIso,
-          market_status: "OPEN",
+          data_status: status,
+          timestamp: time,
+          provider_timestamp: time,
+          market_status: status === "LIVE" ? "OPEN" : "DELAYED",
           region: meta.region,
         };
       }
@@ -294,7 +306,8 @@ export async function fetchLiveQuoteFromServer(symbol: string): Promise<MarketAs
     asset_type: meta.asset_type,
     assetType: meta.asset_type,
     data_status: "UNAVAILABLE",
-    timestamp: nowIso,
+    timestamp: null,
+    provider_timestamp: null,
     region: meta.region,
   };
 }
@@ -370,34 +383,32 @@ export async function fetchOHLCVFromServer(
       const records: CandleDataPoint[] = [];
       for (let i = 0; i < timestamps.length; i++) {
         const c = closes[i];
-        if (typeof c !== "number" || isNaN(c) || c <= 0) continue;
-        const o = opens[i] || c;
-        const h = highs[i] || c;
-        const l = lows[i] || c;
+        const o = opens[i];
+        const h = highs[i];
+        const l = lows[i];
+        if (![o, h, l, c, timestamps[i]].every(validPrice)) continue;
         const v = volumes[i] || 0;
         const ts = timestamps[i];
 
         records.push({
           timestamp: new Date(ts * 1000).toISOString(),
           unix_time: ts,
-          open: Math.round(o * 100) / 100,
-          high: Math.round(h * 100) / 100,
-          low: Math.round(l * 100) / 100,
-          close: Math.round(c * 100) / 100,
+          open: o,
+          high: h,
+          low: l,
+          close: c,
           volume: v,
         });
       }
 
-      // Compute EMAs, RSI-14, and 20-day historical volatility mathematically from real bars
+      // Seed each exponential average with the first close and wait for a full window.
+      let ema20 = records[0]?.close;
+      let ema50 = ema20;
       for (let i = 0; i < records.length; i++) {
-        if (i >= 20) {
-          const sum20 = records.slice(i - 19, i + 1).reduce((acc, r) => acc + r.close, 0);
-          records[i].ema_20 = Math.round((sum20 / 20) * 100) / 100;
-        }
-        if (i >= 50) {
-          const sum50 = records.slice(i - 49, i + 1).reduce((acc, r) => acc + r.close, 0);
-          records[i].ema_50 = Math.round((sum50 / 50) * 100) / 100;
-        }
+        ema20 += (records[i].close - ema20) * 2 / 21;
+        ema50 += (records[i].close - ema50) * 2 / 51;
+        if (i >= 19) records[i].ema_20 = ema20;
+        if (i >= 49) records[i].ema_50 = ema50;
         if (i >= 14) {
           let gains = 0;
           let losses = 0;
@@ -409,7 +420,7 @@ export async function fetchOHLCVFromServer(
           const avgGain = gains / 14;
           const avgLoss = losses / 14;
           if (avgLoss === 0) {
-            records[i].rsi_14 = 100;
+            records[i].rsi_14 = avgGain === 0 ? 50 : 100;
           } else {
             const rs = avgGain / avgLoss;
             records[i].rsi_14 = Math.round((100 - 100 / (1 + rs)) * 100) / 100;
@@ -436,7 +447,7 @@ export async function fetchOHLCVFromServer(
           provider_symbol: providerSymbol,
         },
         data: sliced,
-        data_status: "LIVE",
+        data_status: sliced.length ? "DELAYED" : "UNAVAILABLE",
       };
     }
   } catch (e) {
@@ -458,50 +469,3 @@ export async function fetchOHLCVFromServer(
     data_status: "UNAVAILABLE",
   };
 }
-
-export function computeDynamicEnsembleSignal(
-  symbol: string,
-  currentPrice?: number | null,
-  prevClose?: number | null,
-  tradingStyle: string = "SWING"
-) {
-  const price = currentPrice || 100;
-  const prev = prevClose || price;
-  const diffPct = ((price - prev) / (prev || 1)) * 100;
-
-  const styleUpper = tradingStyle.toUpperCase();
-  const threshold = styleUpper === "SCALPER" ? 0.2 : styleUpper === "INTRADAY" ? 0.4 : styleUpper === "INVESTOR" ? 1.0 : 0.5;
-
-  const signal = diffPct >= threshold ? "BUY" : diffPct <= -threshold ? "SELL" : "HOLD";
-  const baseConf = styleUpper === "SCALPER" ? 72 : styleUpper === "INTRADAY" ? 76 : styleUpper === "INVESTOR" ? 85 : 80;
-  const confidence = Math.min(92, Math.max(54, Math.round(baseConf + Math.abs(diffPct) * 3)));
-  const regime = diffPct > (threshold * 0.5) ? "BULLISH" : diffPct < -(threshold * 0.5) ? "BEARISH" : "SIDEWAYS";
-
-  const riskThreshold = styleUpper === "SCALPER" ? 1.5 : styleUpper === "INTRADAY" ? 2.5 : 4.0;
-  const riskLevel = Math.abs(diffPct) > riskThreshold ? "HIGH" : Math.abs(diffPct) > (riskThreshold * 0.5) ? "MEDIUM" : "LOW";
-
-  const styleLabels: Record<string, string> = {
-    SCALPER: "Scalper (Order flow & micro-momentum)",
-    INTRADAY: "Intraday Trader (Session VWAP & mean-reversion)",
-    SWING: "Swing Trader (Multi-day structural trend)",
-    INVESTOR: "Investor (Fundamentals & macro cycle)",
-  };
-
-  return {
-    signal,
-    confidence,
-    regime,
-    risk_level: riskLevel,
-    bullish_probability: diffPct >= 0 ? 0.68 : 0.22,
-    bearish_probability: diffPct < 0 ? 0.65 : 0.20,
-    sideways_probability: 0.15,
-    risk_score: riskLevel === "HIGH" ? 72 : riskLevel === "MEDIUM" ? 44 : 25,
-    trading_style: styleUpper,
-    explanation: [
-      `[${styleLabels[styleUpper] || styleUpper}] Price momentum evaluated at ${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(2)}%.`,
-      `Multi-horizon consensus derived across 8 specialized AI models tailored to ${styleUpper} horizon parameters.`,
-      `Quantitative circuit breaker designates ${riskLevel} risk based on horizon volatility benchmarks.`,
-    ],
-  };
-}
-

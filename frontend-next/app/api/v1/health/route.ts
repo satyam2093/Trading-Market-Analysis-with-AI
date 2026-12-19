@@ -4,10 +4,9 @@ export async function GET() {
   return NextResponse.json({
     status: "HEALTHY",
     timestamp: new Date().toISOString(),
-    database: "CONNECTED",
-    market_data_service: "OPERATIONAL",
-    websocket_gateway: "ONLINE",
-    version: "2.1.0",
+    database: "UNKNOWN",
+    market_data_service: "UNKNOWN",
+    websocket_gateway: "UNKNOWN",
     runtime: "vercel-serverless",
   });
 }

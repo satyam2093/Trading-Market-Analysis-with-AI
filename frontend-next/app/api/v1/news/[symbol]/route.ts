@@ -25,7 +25,7 @@ export async function GET(
     symbol: rawSymbol,
     name: meta.name,
     timestamp: new Date().toISOString(),
-    data_status: articles.length > 0 ? "LIVE" : "UNAVAILABLE",
+    data_status: articles.length > 0 ? "AVAILABLE" : "UNAVAILABLE",
     articles,
   });
 }

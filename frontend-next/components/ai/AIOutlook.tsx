@@ -6,31 +6,21 @@ import type { TradingSignal, MarketRegime, RiskLevel } from "@/types/market";
 
 interface AIOutlookProps {
   symbol: string;
-  signal?: TradingSignal;
-  regime?: MarketRegime;
-  confidence?: number;
-  riskLevel?: RiskLevel;
+  signal: TradingSignal;
+  regime: MarketRegime;
+  confidence: number;
+  riskLevel: RiskLevel;
   explanation?: string[];
-  bullishProb?: number;
-  bearishProb?: number;
-  sidewaysProb?: number;
+  source: string;
+  bullishProb: number;
+  bearishProb: number;
+  sidewaysProb: number;
 }
 
 export default function AIOutlook({
   symbol,
-  signal = "BUY",
-  regime = "BULLISH",
-  confidence = 82,
-  riskLevel = "MEDIUM",
-  explanation = [
-    "Multi-timeframe price action maintains structural support above the 20-day and 50-day exponential moving averages.",
-    "Regime classifier indicates low probability of immediate breakdown into bearish contraction.",
-    "Temporal Transformer and Bi-LSTM models project sustained directional momentum over the next evaluation window.",
-    "Value-at-Risk (95% VaR) remains within standard deviation bounds, permitting automated signal validation."
-  ],
-  bullishProb = 0.65,
-  bearishProb = 0.15,
-  sidewaysProb = 0.20,
+  signal, regime, confidence, riskLevel, explanation = [],
+  bullishProb, bearishProb, sidewaysProb, source,
 }: AIOutlookProps) {
   const [expanded, setExpanded] = useState(true);
 
@@ -76,10 +66,10 @@ export default function AIOutlook({
             </span>
           </div>
           <h2 className="text-xl font-semibold text-foreground tracking-tight">
-            NexQuant AI Outlook
+            {symbol} Technical Outlook
           </h2>
           <p className="text-xs text-muted-foreground">
-            Multi-model ensemble consensus evaluated against quantitative risk controls
+            Indicator-based estimates · {source}
           </p>
         </div>
 
@@ -96,7 +86,7 @@ export default function AIOutlook({
         {/* Confidence Meter */}
         <div className="p-4 rounded-lg bg-background border border-border space-y-2">
           <div className="flex justify-between items-center text-xs font-mono">
-            <span className="text-muted-foreground">CONFIDENCE SCORE</span>
+            <span className="text-muted-foreground">SIGNAL SCORE</span>
             <span className="font-bold text-foreground">{confidence}%</span>
           </div>
           <div className="w-full bg-elevated rounded-full h-1.5 overflow-hidden">
@@ -135,7 +125,7 @@ export default function AIOutlook({
         >
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-accent" />
-            WHY THIS SIGNAL? (AUDITED AI RATIONALE)
+            HOW THIS SIGNAL WAS CALCULATED
           </span>
           {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -155,11 +145,11 @@ export default function AIOutlook({
       {/* Model Probabilities Strip */}
       <div className="pt-3 border-t border-border/40 flex flex-wrap items-center justify-between gap-4 text-[11px] font-mono text-muted-foreground">
         <div className="flex items-center gap-4">
-          <span>P(Bullish): {(bullishProb * 100).toFixed(0)}%</span>
-          <span>P(Bearish): {(bearishProb * 100).toFixed(0)}%</span>
-          <span>P(Sideways): {(sidewaysProb * 100).toFixed(0)}%</span>
+          <span>Bullish: {(bullishProb * 100).toFixed(0)}%</span>
+          <span>Bearish: {(bearishProb * 100).toFixed(0)}%</span>
+          <span>Sideways: {(sidewaysProb * 100).toFixed(0)}%</span>
         </div>
-        <span>Probabilistic model output — Not financial advice</span>
+        <span>Rule-based estimates · Not financial advice</span>
       </div>
     </div>
   );

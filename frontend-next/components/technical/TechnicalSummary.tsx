@@ -17,21 +17,21 @@ interface TechnicalSummaryProps {
 }
 
 export default function TechnicalSummary({
-  trend = "Bullish Trend",
-  momentum = "Positive Momentum",
-  volatility = "Moderate (18.4%)",
-  volume = "Above 20-day Average (+14%)",
+  trend = "Unavailable",
+  momentum = "Unavailable",
+  volatility = "Unavailable",
+  volume = "Unavailable",
   support,
   resistance,
   bullishTrigger,
   bearishTrigger,
-  rsi = 56.5,
-  currentPrice = 100,
+  rsi,
+  currentPrice,
   currencySymbol = "$",
 }: TechnicalSummaryProps) {
   const validPrice = typeof currentPrice === "number" && currentPrice > 0 ? currentPrice : null;
-  const realSupport = support && support > 0 ? support : (validPrice ? Math.round(validPrice * 0.945 * 100) / 100 : null);
-  const realResistance = resistance && resistance > 0 ? resistance : (validPrice ? Math.round(validPrice * 1.055 * 100) / 100 : null);
+  const realSupport = support && support > 0 ? support : null;
+  const realResistance = resistance && resistance > 0 ? resistance : null;
   const realBullishTrigger = bullishTrigger && bullishTrigger > 0 ? bullishTrigger : (realResistance ? Math.round(realResistance * 1.012 * 100) / 100 : null);
   const realBearishTrigger = bearishTrigger && bearishTrigger > 0 ? bearishTrigger : (realSupport ? Math.round(realSupport * 0.988 * 100) / 100 : null);
 
@@ -47,10 +47,10 @@ export default function TechnicalSummary({
             <Activity className="w-4 h-4 text-accent" />
             Technical Structure & Key Price Zones
           </h3>
-          <p className="text-xs text-muted-foreground">Deterministic price action, algorithmic support/resistance & triggers</p>
+          <p className="text-xs text-muted-foreground">Recent highs and lows over up to 30 bars, with 1.2% trigger offsets</p>
         </div>
         <span className="text-xs font-mono px-2.5 py-1 rounded bg-background border border-border text-foreground">
-          RSI (14): <span className="font-semibold text-accent">{rsi}</span>
+          RSI (14): <span className="font-semibold text-accent">{rsi ?? "—"}</span>
         </span>
       </div>
 
@@ -59,7 +59,7 @@ export default function TechnicalSummary({
         <div className="p-3.5 rounded-lg bg-background border border-border space-y-1">
           <span className="text-muted-foreground block text-[11px]">PRIMARY TREND</span>
           <span className={`text-sm font-semibold flex items-center gap-1.5 ${trend.toLowerCase().includes("bull") ? "text-bullish" : trend.toLowerCase().includes("bear") ? "text-bearish" : "text-warning"}`}>
-            {trend.toLowerCase().includes("bull") ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+            {trend.toLowerCase().includes("bull") ? <TrendingUp className="w-4 h-4" /> : trend.toLowerCase().includes("bear") && <TrendingDown className="w-4 h-4" />}
             {trend}
           </span>
         </div>
@@ -88,10 +88,10 @@ export default function TechnicalSummary({
             <span className="text-bullish font-bold flex items-center gap-1.5 uppercase text-[11px]">
               <ShieldCheck className="w-4 h-4 text-bullish" /> Key Bullish Support Zone
             </span>
-            <span className="text-muted-foreground text-[10px]">{supportDist ? `${supportDist}% away` : "Calculating..."}</span>
+            <span className="text-muted-foreground text-[10px]">{supportDist ? `${supportDist}% away` : "Unavailable"}</span>
           </div>
           <div className="text-xl font-bold font-mono text-bullish tabular-nums">
-            {realSupport !== null ? `${currencySymbol}${realSupport.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "Calculating..."}
+            {realSupport !== null ? `${currencySymbol}${realSupport.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "Unavailable"}
           </div>
           <div className="text-[11px] font-mono text-muted-foreground/80 flex items-center justify-between pt-1 border-t border-border/40">
             <span>Breakdown Invalidation:</span>
@@ -107,10 +107,10 @@ export default function TechnicalSummary({
             <span className="text-bearish font-bold flex items-center gap-1.5 uppercase text-[11px]">
               <AlertOctagon className="w-4 h-4 text-bearish" /> Key Bearish Resistance Zone
             </span>
-            <span className="text-muted-foreground text-[10px]">{resistanceDist ? `+${resistanceDist}% away` : "Calculating..."}</span>
+            <span className="text-muted-foreground text-[10px]">{resistanceDist ? `+${resistanceDist}% away` : "Unavailable"}</span>
           </div>
           <div className="text-xl font-bold font-mono text-bearish tabular-nums">
-            {realResistance !== null ? `${currencySymbol}${realResistance.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "Calculating..."}
+            {realResistance !== null ? `${currencySymbol}${realResistance.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "Unavailable"}
           </div>
           <div className="text-[11px] font-mono text-muted-foreground/80 flex items-center justify-between pt-1 border-t border-border/40">
             <span>Bullish Breakout Confirmation:</span>

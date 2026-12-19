@@ -93,7 +93,7 @@ export default function NewsPage() {
             id: a.id || a.title,
             title: a.title || "Untitled Financial Event",
             source: a.source || "Financial Wire",
-            published: a.published || "Recently",
+            published: a.published || "Time unavailable",
             url: a.url || "#",
             sentiment: normalizeSentiment(a.sentiment),
             impact: a.impact || "MEDIUM",
@@ -162,9 +162,9 @@ export default function NewsPage() {
             <span className="text-xs font-mono font-semibold text-muted-foreground uppercase tracking-wider">
               NEXQUANT GLOBAL NEWS WIRE
             </span>
-            <span className="w-2 h-2 rounded-full bg-bullish animate-pulse pulse-indicator-live" />
+            <span className="w-2 h-2 rounded-full bg-muted-foreground" />
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-surface border border-bullish/30 text-bullish font-semibold">
-              LIVE FEEDS
+              NEWS FEEDS
             </span>
           </div>
           <h1 className="text-3xl sm:text-5xl font-semibold text-foreground tracking-tight text-gradient-hero">

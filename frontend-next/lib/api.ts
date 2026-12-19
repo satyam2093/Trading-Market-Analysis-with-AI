@@ -21,7 +21,7 @@ export function getApiBase(): string {
 async function apiFetch<T>(path: string): Promise<T | null> {
   // 1. If an active custom Render backend is configured, attempt it with a strict timeout
   const renderUrl = process.env.NEXT_PUBLIC_RENDER_API_URL || process.env.NEXT_PUBLIC_API_URL;
-  if (renderUrl && !renderUrl.includes("trading-market-analysis-with-ai.onrender.com")) {
+  if (renderUrl) {
     try {
       const cleanRender = renderUrl.replace(/\/$/, "");
       const res = await fetch(`${cleanRender}${path}`, {

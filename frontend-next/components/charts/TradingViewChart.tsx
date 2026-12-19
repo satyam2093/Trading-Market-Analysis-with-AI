@@ -396,8 +396,8 @@ export default function TradingViewChart({
               {chartMode === "native" ? "CANVAS ENGINE" : "WEB EMBED"}
             </span>
 
-            <span className="px-2 py-0.5 rounded-full bg-bullish/10 border border-bullish/30 text-bullish text-[10px] font-mono">
-              ● {liveTick?.market_status === "MARKET_CLOSED" ? "MARKET CLOSED" : "LIVE FEED"}
+            <span className="px-2 py-0.5 rounded-full bg-background border border-border text-muted-foreground text-[10px] font-mono">
+              {chartMode !== "native" ? "EXTERNAL CHART" : latestBar ? "HISTORICAL BARS" : "NO BARS"}
             </span>
           </div>
 

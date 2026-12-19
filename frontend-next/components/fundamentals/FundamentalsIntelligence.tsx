@@ -13,13 +13,7 @@ interface FundamentalsProps {
 }
 
 export default function FundamentalsIntelligence({
-  score = 82,
-  peRatio = 24.5,
-  pbRatio = 3.2,
-  roe = 18.4,
-  debtToEquity = 0.42,
-  netMargin = 15.6,
-  summary = "Audited financial metrics indicate solid profitability, stable operating cash flow, and healthy liquidity coverage with moderate leverage.",
+  score, peRatio, pbRatio, roe, debtToEquity, netMargin, summary,
 }: FundamentalsProps) {
   return (
     <div className="p-6 rounded-xl bg-surface border border-border space-y-6">
@@ -34,39 +28,39 @@ export default function FundamentalsIntelligence({
         <div className="flex items-center gap-1.5 px-3 py-1 rounded bg-background border border-border text-xs font-mono">
           <Award className="w-3.5 h-3.5 text-accent" />
           <span className="text-muted-foreground">Score:</span>
-          <span className="font-bold text-foreground">{score} / 100</span>
+          <span className="font-bold text-foreground">{score == null ? "—" : score + " / 100"}</span>
         </div>
       </div>
 
       <div className="p-3.5 rounded-lg bg-background border border-border text-xs text-muted-foreground leading-relaxed font-normal">
-        {summary}
+        {summary || "Financial summary unavailable."}
       </div>
 
       {/* Fundamental Ratios Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
         <div className="p-3 rounded-lg bg-background border border-border text-center space-y-1">
           <span className="text-[10px] text-muted-foreground block">P/E RATIO</span>
-          <span className="text-sm font-semibold text-foreground tabular-nums">{peRatio}x</span>
+          <span className="text-sm font-semibold text-foreground tabular-nums">{peRatio == null ? "—" : peRatio + "x"}</span>
         </div>
 
         <div className="p-3 rounded-lg bg-background border border-border text-center space-y-1">
           <span className="text-[10px] text-muted-foreground block">P/B RATIO</span>
-          <span className="text-sm font-semibold text-foreground tabular-nums">{pbRatio}x</span>
+          <span className="text-sm font-semibold text-foreground tabular-nums">{pbRatio == null ? "—" : pbRatio + "x"}</span>
         </div>
 
         <div className="p-3 rounded-lg bg-background border border-border text-center space-y-1">
           <span className="text-[10px] text-muted-foreground block">ROE %</span>
-          <span className="text-sm font-semibold text-bullish tabular-nums">{roe}%</span>
+          <span className="text-sm font-semibold text-foreground tabular-nums">{roe == null ? "—" : (roe * 100).toFixed(2) + "%"}</span>
         </div>
 
         <div className="p-3 rounded-lg bg-background border border-border text-center space-y-1">
           <span className="text-[10px] text-muted-foreground block">DEBT / EQUITY</span>
-          <span className="text-sm font-semibold text-foreground tabular-nums">{debtToEquity}</span>
+          <span className="text-sm font-semibold text-foreground tabular-nums">{debtToEquity ?? "—"}</span>
         </div>
 
         <div className="p-3 rounded-lg bg-background border border-border text-center space-y-1 col-span-2 sm:col-span-1">
           <span className="text-[10px] text-muted-foreground block">NET MARGIN</span>
-          <span className="text-sm font-semibold text-bullish tabular-nums">{netMargin}%</span>
+          <span className="text-sm font-semibold text-foreground tabular-nums">{netMargin == null ? "—" : (netMargin * 100).toFixed(2) + "%"}</span>
         </div>
       </div>
     </div>

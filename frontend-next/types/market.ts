@@ -56,7 +56,8 @@ export interface MarketDataResponse {
   timeframe: string;
   data_status: DataStatus;
   market_status: string;
-  last_updated: string;
+  quote?: import("@/lib/quote").Quote;
+  last_updated: string | null;
   data: CandleData[];
 }
 
@@ -91,13 +92,16 @@ export interface EnsembleAnalysis {
 export interface EnsembleResponse {
   asset_id: string;
   data_status: DataStatus;
-  analysis: EnsembleAnalysis;
+  analysis: EnsembleAnalysis | null;
+  trading_style?: string;
+  timeframe?: string;
 }
 
 // ── Fundamentals ─────────────────────────────
 
 export interface FundamentalMetrics {
-  score: number;
+  score?: number;
+  fundamental_score?: number;
   pe_ratio?: number;
   pb_ratio?: number;
   roe?: number;
@@ -110,10 +114,10 @@ export interface FundamentalMetrics {
 export interface FundamentalsResponse {
   asset_id: string;
   data_status: DataStatus;
-  metrics: FundamentalMetrics;
+  metrics: FundamentalMetrics | null;
   nlp_summary: {
     financial_summary: string;
-  };
+  } | null;
 }
 
 // ── News ─────────────────────────────────────

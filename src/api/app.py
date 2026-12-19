@@ -348,7 +348,7 @@ def get_ensemble_signal(
 
     data = market_service.fetch_processed_market_data(asset_id, timeframe=tf, limit=200)
     df = data.get("df")
-    if df is None or df.empty:
+    if df is None or len(df) < 5 or data.get("data_status") == "UNAVAILABLE":
         return {
             "asset_id": asset_id,
             "trading_style": style_cfg.style.value,
@@ -369,10 +369,10 @@ def get_ensemble_signal(
     ema50 = float(latest.get("ema_50", close))
 
     tailored_explanation = [
-        f"[{style_cfg.name} Mode] Price (${close:,.2f}) evaluates against horizon benchmarks (EMA 20: ${ema20:,.2f}).",
+        f"[{style_cfg.name} Mode] Closing price {close:,.2f} compared with EMA 20 of {ema20:,.2f}.",
         f"RSI momentum ({rsi:.1f}) and multi-candle trajectory align with {style_cfg.name} parameters.",
-        f"Consensus evaluated across 8 specialized AI models ({signal_res['confidence']*100:.0f}% ensemble confidence).",
-        f"Value-at-Risk (95% VaR) evaluated at {risk_eval.get('risk_score', 50):.1f}/100 with designated {risk_eval.get('risk_level', 'MEDIUM')} risk profile.",
+        f"Weighted technical rules produced a score of {signal_res['confidence']*100:.0f}%.",
+        f"Risk score of {risk_eval.get('risk_score', 50):.1f}/100 with designated {risk_eval.get('risk_level', 'MEDIUM')} risk profile.",
     ]
     signal_res["explanation"] = tailored_explanation
     signal_res["trading_style"] = style_cfg.style.value

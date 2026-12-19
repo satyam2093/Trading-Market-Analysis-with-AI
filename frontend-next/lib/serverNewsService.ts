@@ -145,7 +145,7 @@ function formatRelativeTime(dateStr: string): string {
     const pub = new Date(dateStr);
     const now = new Date();
     const diffMs = now.getTime() - pub.getTime();
-    if (isNaN(diffMs) || diffMs < 0) return "Just now";
+    if (isNaN(diffMs) || diffMs < 0) return "Time unavailable";
 
     const mins = Math.floor(diffMs / (1000 * 60));
     if (mins < 60) return Math.max(1, mins) + "m ago";
@@ -260,7 +260,7 @@ function parseFeedXml(xml: string, defaultSource: string): LiveNewsArticle[] {
     if (!cleanTitle || cleanTitle.length < 10) continue;
 
     const link = linkMatch ? stripHtml(linkMatch[1]) : "#";
-    const pubDate = pubDateMatch ? pubDateMatch[1].trim() : new Date().toISOString();
+    const pubDate = pubDateMatch ? pubDateMatch[1].trim() : "";
 
     const category = resolveCategory(cleanTitle);
     const sentiment = analyzeSentiment(cleanTitle);
