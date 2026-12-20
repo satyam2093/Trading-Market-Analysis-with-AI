@@ -1,9 +1,11 @@
+import heldOut from "./validationSymbols.json";
 import { fetchOHLCVFromServer, resolveAssetMetadata } from "./serverMarketService";
 import { annual } from "./statements";
 import { ensemble, type Headline } from "./ensemble";
 import type { Bar } from "./ensembleInference";
 
 const queries: Record<string, string> = {
+  ...heldOut,
   AAPL: "Apple", MSFT: "Microsoft", NVDA: "Nvidia", JPM: "JPMorgan", XOM: "Exxon",
   KO: "Coca-Cola", WMT: "Walmart", JNJ: "Johnson Johnson",
 };

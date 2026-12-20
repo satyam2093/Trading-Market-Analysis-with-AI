@@ -35,13 +35,18 @@ test("NIFTY50 starts without a signal, invented ratios or a live badge", async t
   assert.equal(fundamentals.data_status, "NOT_APPLICABLE");
   assert.equal(fundamentals.metrics, null);
   const archive = await (await get("/api/v1/backtest/ALL")).json();
-  assert.equal(archive.runs.length, 8);
+  assert.equal(archive.runs.length, 12);
   for (const run of archive.runs) {
     const { results } = await (await get("/api/v1/backtest/" + run.ticker)).json();
     const full = results.filter(row => row.active === 8);
     assert.equal(run.full.n, full.length);
     assert.equal(run.full.correct, full.filter(r => r.higher === r.predictedHigher).length);
     assert.equal(run.full.alwaysHigher, full.filter(r => r.higher).length / full.length);
-    assert.ok(results.every(row => row.date > archive.trainedThrough && row.end > row.date));
+    assert.equal(run.full.previousCorrect, full.filter(r => r.higher === (r.previousScore >= .5)).length);
+    assert.equal(run.full.previousHigher, full.filter(r => r.previousHigher).length);
+    assert.equal(run.full.trueHigher, full.filter(r => r.predictedHigher && r.higher).length);
+    assert.equal(run.december?.n ?? 0, full.filter(r => r.date >= "2026-12-01").length);
+    assert.equal(archive.calibratedThrough, "2026-06-30");
+    assert.ok(results.every(row => row.date > archive.calibratedThrough && row.end > row.date));
   }
 });

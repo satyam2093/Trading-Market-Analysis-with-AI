@@ -1,37 +1,35 @@
 # NexQuant five-session evaluation
 
-The Vercel ensemble endpoint and the historical scorer use the same TypeScript inference functions. The separate direction-only forecasts for 1, 5 and 20 sessions use different checkpoints. This report does not measure those forecasts or the legacy Python API.
+The production TypeScript scorer compares the close with the close five trading sessions later. A score of at least 50 predicts a rise. The score is a decision statistic and has no probability interpretation. This evaluation applies only to the five-session ensemble, separate from direction-only forecasts and the legacy Python API.
 
-## Historical test
+## Comparison on unseen stocks
 
-Models used data from January 2022 through June 30, 2025, including only targets that ended by that cutoff. Training used 12,399 sequences and 7,479 graphs. The evaluation began July 1, 2025 and its last outcome was November 30, 2026. We did not retrain on the test observations.
+QCOM, INTC, NKE, LOW, MA, GS, COP, MRK, TGT, SBUX, GE and CSCO were excluded from base training, calibration and rule selection. Both versions scored identical dates from July 1, 2026 through the last outcome on December 18, 2026. The original formula comes from commit 323e763a. All eligible predictions count, including weak scores.
 
-Each observation compares the current close with the close five trading sessions later. A score of at least 50 predicts higher. The baseline always predicts higher. The eight stocks are AAPL, MSFT, NVDA, JPM, XOM, KO, WMT and JNJ. We inspected the first three stocks before broadening the sample. No model weights or thresholds were adjusted after that check.
+| Sample | Calls | Original | Revised | Always higher | Higher calls, old → new | Balanced accuracy, old → new |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All eight active | 1,369 | 49.09% | 53.54% | 48.58% | 94.38% → 69.03% | 50.35% → 54.09% |
+| Including partial coverage | 1,380 | 48.77% | 53.41% | 48.19% | 94.35% → 68.99% | 50.38% → 54.10% |
+| Every fifth session including partial | 276 | 49.28% | 56.16% | 50.00% | 94.20% → 68.48% | 49.28% → 56.16% |
+| December anchors, all eight | 108 | 27.78% | 34.26% | 23.15% | 93.52% → 75.93% | 51.61% → 47.45% |
 
-| Sample | Predictions | Correct | Accuracy | Always higher | Predicted higher |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| All eight inputs present | 2,774 | 1,560 | 56.24% | 56.38% | 2,736 |
-| All available inputs | 2,816 | 1,573 | 55.86% | 56.00% | 2,778 |
-| Every fifth session, all available inputs | 568 | 316 | 55.63% | 55.99% | 562 |
+The revision got 733 right versus 672. Its rise frequency still exceeded the observed rate by 20.45 percentage points. Balanced accuracy averages recall for rises and for flat or lower closes. December spans just nine forecast dates and balanced accuracy deteriorated. Daily windows overlap and stocks move together. These results establish neither future accuracy nor trading returns.
 
-The ensemble is strongly biased toward higher prices. The full sample contains only 38 flat-or-lower calls. There is no demonstrated advantage over the baseline. The results do not establish profitability, calibration or performance outside these stocks. Overlapping windows and cross-stock correlations mean observations are dependent.
+## Development history
 
-## Inputs and limits
+Six numerical estimators (three XGBoost models, LSTM, Transformer and GCN) remain frozen through June 30, 2025. The other inputs are annual financial trends and keyword sentiment. The old weighted average treated generally positive scores as evidence of an increase.
 
-- The daily features are one-, five- and twenty-session log returns, twenty-session volatility and distance from the twenty-session moving average. The graph uses the target and two benchmark funds, normally SPY and QQQ, aligned on shared dates.
-- The regime classifier and graph classify moves beyond ±1%, giving half credit to the middle class in the score. Direction, LSTM and Transformer predict a higher close. Forecast annualized volatility attenuates distance from 50 and cannot independently reverse direction.
-- Two rule-based modules score annual financial trends and dated headline sentiment. The first compares revenue, earnings and debt with the preceding fiscal year and takes the sign of free cash flow. It requires three available comparisons. The news module deduplicates titles, scores keywords and weights the prior ten days with a three-day half-life. News from the forecast day is excluded.
-- Annual figures from Yahoo Finance enter after a 120-day lag. The archive has no verified original release timestamps or restatement history. Historical Google News RSS searches are capped and can differ from live coverage. Prices are Yahoo daily closes, with no dividend income, fees or trading simulation.
-- Historical results are a frozen snapshot. The live endpoint may include an unfinished daily bar. Missing components are excluded and labeled. Indices and crypto have no company statements.
+An initial class-balanced logistic fit used 984 examples from the original eight stocks through December 2025, adding one to forty-session returns. On the first 12 additional stocks (holdoutSymbols.json), higher calls fell from 97.37% to 68.40% but accuracy dropped from 51.97% to 48.35% across 2,848 complete forecasts. We rejected this approach and moved those stocks into development.
+
+The final logistic blend uses only the eight standardized inputs clipped to three standard deviations. Missing inputs contribute their training means. Fitting used 3,384 examples from the 20 development stocks with outcomes through June 30, 2026, inverse class weighting and C = 0.003. The logit threshold is the training mean minus 0.35 standard deviations. Feature and threshold selection used development stocks through November. The test holds out companies, with overlapping market dates. December extends beyond model selection data but we had observed December results on other stocks in the initial experiment. A prospective test is still needed.
+
+Yahoo Finance daily closes exclude dividend income and trading costs. Annual data enters after 120 days, with no verified filing timestamps or restatement history. Google News archives are capped. Sentiment excludes the forecast day and uses ten days of deduplicated headlines. Live coverage may differ and daily bars may still be open.
 
 ## Reproduction
 
-Run from the repository root with Node, the frontend dependencies and Python requirements installed.
+1. Install frontend dependencies and run `npm --prefix frontend-next test` to compile the scorer and compare it with Python fixtures.
+2. To refit, run `node scripts/ensemble_data.cjs` and again with `--holdout`, then `node scripts/calibration_data.cjs`, `python scripts/fit_calibration.py` (NumPy and scikit-learn), and repeat step 1. Skip this step to keep the deployed parameters.
+3. Run `node scripts/ensemble_data.cjs --validation` and `node scripts/score_ensemble.cjs`. Retry downloads for missing files. Public archives can change.
+4. In frontend-next run `npm run build` and `node --test tests/production.test.cjs`.
 
-1. Run `node scripts/ensemble_data.cjs` to cache public provider inputs under the ignored frontend node_modules directory.
-2. Run `python scripts/train_production.py` to regenerate the six price models and Python reference fixture. Skip this step to retain the deployed weights.
-3. Run `npm --prefix frontend-next test` to compile the inference code and verify parity.
-4. Run `node scripts/score_ensemble.cjs` to regenerate the per-forecast audit data. Public sources may revise or remove historical records.
-5. From the repository root, run `npm --prefix frontend-next run build`. Change into frontend-next and run `node --test tests/production.test.cjs`.
-
-The website reads the scored observations at /api/v1/backtest/ALL and /api/v1/backtest/{symbol}. The latter exposes each forecast date, outcome date, active count, score, predicted direction and actual direction.
+The website serves summaries at /api/v1/backtest/ALL and paired forecasts at /api/v1/backtest/{symbol}. The previous eight-stock archive remains in commit 323e763a.

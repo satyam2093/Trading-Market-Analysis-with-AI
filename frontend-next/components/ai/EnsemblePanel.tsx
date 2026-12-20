@@ -36,7 +36,10 @@ export default function EnsemblePanel({ symbol, priceAvailable }: { symbol: stri
           </div>
           <p className="text-xs text-muted-foreground">
             A score of 50 or more points to a higher close. The score is not a probability.
-            Historical tests showed an upward bias. Compare with the always-higher baseline before interpreting this forecast.
+            The revised blend still predicted rises too often in the historical test.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Original blend for comparison · {result.previousScore >= .5 ? "Higher" : "Flat or lower"} · {(100 * result.previousScore).toFixed(1)} / 100
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {result.inputs.map((input, i) => (
@@ -48,8 +51,8 @@ export default function EnsemblePanel({ symbol, priceAvailable }: { symbol: stri
             ))}
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Six trained price models plus two rules for financial trends and headline sentiment. Volatility reduces the score’s distance from 50.
-            Missing inputs are excluded. {result.statementPeriod && "Fiscal year ended " + result.statementPeriod + ". "}
+            Six trained price models plus two rules for financial trends and headline sentiment. The revised blend gives higher and flat-or-lower outcomes equal weight during fitting.
+            Missing inputs use their training averages. {result.statementPeriod && "Fiscal year ended " + result.statementPeriod + ". "}
             {result.headlines} dated headlines. Daily bars may still change.
           </p>
         </>

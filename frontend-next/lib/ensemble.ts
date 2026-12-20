@@ -1,8 +1,21 @@
 import { numerical, trainedThrough, type Bar } from "./ensembleInference";
+import calibration from "./calibration.json";
 
 export type Report = { date: string; year: Record<string, number> };
 export type Headline = [string, string];
 const DAY = 86400000;
+
+// Frozen, class-balanced logistic stack. Center missing inputs at their
+// training means and clip extremes to limit their effect on the decision.
+export function calibratedScore(values: (number | null)[]) {
+  if (values.length !== calibration.means.length) throw Error("Unexpected feature count");
+  const logit = values.reduce<number>((s, v, i) => {
+    if (v == null) return s;
+    const z = (v - calibration.means[i]) / calibration.scales[i];
+    return s + calibration.coefficients[i] * Math.max(-3, Math.min(3, z));
+  }, calibration.offset);
+  return 1 / (1 + Math.exp(-logit));
+}
 
 function financial(reports: Report[], asOf: number) {
   // Reject recent periods without reliable public filing timestamps.
@@ -50,7 +63,7 @@ export function ensemble(bars: Bar[], peers: Bar[][], reports: Report[], headlin
   const statement = financial(reports, Date.parse(date));
   const news = sentiment(headlines, Date.parse(date));
   const directional = (p: number[]) => p[1] + p[0] / 2;
-  // Swing weights in src/models/trading_style.py. Volatility attenuates conviction
+  // Original benchmark weights in src/models/trading_style.py. Volatility attenuates conviction
   // toward neutral. It has no intrinsic upward or downward direction.
   const inputs = [
     { name: "Market regime · XGBoost", weight: .20, value: directional(prices.regime) },
@@ -66,29 +79,39 @@ export function ensemble(bars: Bar[], peers: Bar[][], reports: Report[], headlin
   const voters = inputs.filter((item,i) => i !== 2 && item.value != null);
   const total = voters.reduce((s,v) => s + v.weight, 0);
   const mean = voters.reduce((s,v) => s + v.weight * v.value!, 0) / total;
-  const score = .5 + (mean - .5) * (1 - inputs[2].weight * Math.min(1, inputs[2].value!));
-  return { date, trainedThrough, horizon: 5, score, direction: score >= .5 ? "Higher" : "Flat or lower",
-    active: voters.length + 1, inputs, statementPeriod: statement?.period ?? null, headlines: news?.count ?? 0 };
+  const previousScore = .5 + (mean - .5) * (1 - inputs[2].weight * Math.min(1, inputs[2].value!));
+  const score = calibratedScore(inputs.map(v => v.value));
+  if (!Number.isFinite(score)) return null;
+  return { date, trainedThrough, calibratedThrough: calibration.cutoff, horizon: 5, score, previousScore,
+    direction: score >= .5 ? "Higher" : "Flat or lower", active: voters.length + 1,
+    inputs: inputs.map(({name,value},i) => ({name, value, coefficient: calibration.coefficients[i]})),
+    statementPeriod: statement?.period ?? null, headlines: news?.count ?? 0 };
 }
 
 export function backtest(bars: Bar[], peers: Bar[][], reports: Report[], headlines: Headline[]) {
-  const results: { date: string; end: string; active: number; score: number; predictedHigher: boolean; higher: boolean; correct: boolean }[] = [];
+  const results: { date: string; end: string; active: number; score: number; previousScore: number; previousHigher: boolean; predictedHigher: boolean; higher: boolean; correct: boolean }[] = [];
   for (let i = 39; i + 5 < bars.length; i++) {
-    if (bars[i][0] <= trainedThrough) continue;
+    if (bars[i][0] <= calibration.cutoff) continue;
     const pred = ensemble(bars.slice(Math.max(0, i-59), i+1), peers, reports, headlines);
     if (!pred) continue;
     const higher = bars[i+5][1] > bars[i][1];
     results.push({ date: pred.date, end: bars[i+5][0], active: pred.active,
-      score: Number(pred.score.toFixed(6)), predictedHigher: pred.score >= .5, higher, correct: (pred.score >= .5) === higher });
+      previousHigher: pred.previousScore >= .5, previousScore: pred.previousScore,
+      score: pred.score, predictedHigher: pred.score >= .5, higher, correct: (pred.score >= .5) === higher });
   }
   function stats(rows: typeof results) {
     if (!rows.length) return null;
     const correct = rows.filter(r => r.correct).length;
     return { n: rows.length, correct, accuracy: correct / rows.length,
+      previousCorrect: rows.filter(r => r.previousHigher === r.higher).length,
+      previousHigher: rows.filter(r => r.previousHigher).length,
+      trueHigher: rows.filter(r => r.higher && r.predictedHigher).length,
+      previousTrueHigher: rows.filter(r => r.higher && r.previousHigher).length,
       alwaysHigher: rows.filter(r => r.higher).length / rows.length,
       calledHigher: rows.filter(r => r.predictedHigher).length };
   }
   const full = results.filter(r => r.active === 8);
-  return { trainedThrough, start: results[0]?.date, end: results.at(-1)?.end,
-    all: stats(results), full: stats(full), nonOverlapping: stats(results.filter((_,i) => i % 5 === 0)), results };
+  return { trainedThrough, calibratedThrough: calibration.cutoff, start: results[0]?.date, end: results.at(-1)?.end,
+    all: stats(results), full: stats(full), nonOverlapping: stats(results.filter((_,i) => i % 5 === 0)),
+    december: stats(full.filter(r => r.date >= "2026-12-01")), results };
 }
