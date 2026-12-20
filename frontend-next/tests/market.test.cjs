@@ -130,3 +130,19 @@ test("revised ensemble matches frozen Python calibration", () => {
   const { inputs, score } = require("./calibrationFixture.json");
   assert.ok(Math.abs(calibratedScore(inputs)-score)<1e-9);
 });
+
+
+test("SPY drawdown uses only the last 40 available bars and caps the adjustment", () => {
+  const { marketDrawdown, calibratedScore } = require("../node_modules/.cache/nexquant-tests/ensemble");
+  const bars = Array.from({length: 60}, (_,i) => [new Date(Date.UTC(2026,7,i+1)).toISOString().slice(0,10),100+i]);
+  const date = bars.at(-1)[0];
+  const market = bars.map(([d],i)=>[d,i===0?500:100]);
+  const compute = price => ensemble(bars,[],[],[],[...market.slice(0,-1),[date,price],["2027-01-01",999]]);
+  assert.equal(marketDrawdown(market.slice(-39),date),null);
+  assert.equal(marketDrawdown(market,"2027-01-01"),null);
+  const high = compute(100);
+  assert.equal(high.drawdown,0);
+  assert.equal(high.previousScore,calibratedScore(high.inputs.map(v=>v.value)));
+  assert.ok(high.score > compute(95).score);
+  assert.equal(compute(91).score,compute(60).score);
+});

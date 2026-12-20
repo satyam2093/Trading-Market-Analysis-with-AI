@@ -55,7 +55,15 @@ export function sentiment(headlines: Headline[], asOf: number) {
   return weight ? { score: .5 + .5 * total / weight, count: seen.size } : null;
 }
 
-export function ensemble(bars: Bar[], peers: Bar[][], reports: Report[], headlines: Headline[]) {
+// Only use SPY bars already available at the forecast close.
+export function marketDrawdown(market: Bar[], date: string) {
+  const window = market.filter(([d]) => d <= date).slice(-40);
+  if (window.length < 40 || Date.parse(date) - Date.parse(window[39][0]) > 5 * DAY ||
+      window.some(([d,p],i) => !Number.isFinite(Date.parse(d)) || !(p > 0) || !Number.isFinite(p) || (i && d <= window[i-1][0]))) return null;
+  return 1 - window[39][1] / Math.max(...window.map(b => b[1]));
+}
+
+export function ensemble(bars: Bar[], peers: Bar[][], reports: Report[], headlines: Headline[], market: Bar[] = peers[0] ?? []) {
   const date = bars.at(-1)?.[0];
   if (!date || date <= trainedThrough || !Number.isFinite(Date.parse(date))) return null;
   const prices = numerical(bars.slice(-60), peers);
@@ -63,39 +71,41 @@ export function ensemble(bars: Bar[], peers: Bar[][], reports: Report[], headlin
   const statement = financial(reports, Date.parse(date));
   const news = sentiment(headlines, Date.parse(date));
   const directional = (p: number[]) => p[1] + p[0] / 2;
-  // Original benchmark weights in src/models/trading_style.py. Volatility attenuates conviction
-  // toward neutral. It has no intrinsic upward or downward direction.
   const inputs = [
-    { name: "Market regime · XGBoost", weight: .20, value: directional(prices.regime) },
-    { name: "Direction · XGBoost", weight: .15, value: prices.direction },
-    { name: "Volatility · XGBoost", weight: .10, value: Math.max(0, prices.volatility) },
-    { name: "LSTM", weight: .12, value: prices.lstm },
-    { name: "Temporal Transformer", weight: .15, value: prices.transformer },
-    { name: "Market graph · GCN", weight: .08, value: prices.graph && directional(prices.graph) },
-    { name: "Statement trends", weight: .10, value: statement?.score ?? null },
-    { name: "Headline sentiment", weight: .10, value: news?.score ?? null },
+    { name: "Market regime · XGBoost", value: directional(prices.regime) },
+    { name: "Direction · XGBoost", value: prices.direction },
+    { name: "Volatility · XGBoost", value: Math.max(0, prices.volatility) },
+    { name: "LSTM", value: prices.lstm },
+    { name: "Temporal Transformer", value: prices.transformer },
+    { name: "Market graph · GCN", value: prices.graph && directional(prices.graph) },
+    { name: "Statement trends", value: statement?.score ?? null },
+    { name: "Headline sentiment", value: news?.score ?? null },
   ];
   if (inputs.some(i => i.value != null && !Number.isFinite(i.value))) return null;
-  const voters = inputs.filter((item,i) => i !== 2 && item.value != null);
-  const total = voters.reduce((s,v) => s + v.weight, 0);
-  const mean = voters.reduce((s,v) => s + v.weight * v.value!, 0) / total;
-  const previousScore = .5 + (mean - .5) * (1 - inputs[2].weight * Math.min(1, inputs[2].value!));
-  const score = calibratedScore(inputs.map(v => v.value));
+  const previousScore = calibratedScore(inputs.map(v => v.value));
+  const drawdown = marketDrawdown(market, date);
+  // Shift log odds, with a cap so large selloffs cannot dominate the blend.
+  const penalty = .02 + Math.min(.08, drawdown ?? 0);
+  const score = previousScore / (previousScore + (1 - previousScore) * Math.exp(penalty));
   if (!Number.isFinite(score)) return null;
   return { date, trainedThrough, calibratedThrough: calibration.cutoff, horizon: 5, score, previousScore,
-    direction: score >= .5 ? "Higher" : "Flat or lower", active: voters.length + 1,
+    direction: score >= .5 ? "Higher" : "Flat or lower", drawdown, active: inputs.filter(v => v.value != null).length,
     inputs: inputs.map(({name,value},i) => ({name, value, coefficient: calibration.coefficients[i]})),
     statementPeriod: statement?.period ?? null, headlines: news?.count ?? 0 };
 }
 
 export function backtest(bars: Bar[], peers: Bar[][], reports: Report[], headlines: Headline[]) {
-  const results: { date: string; end: string; active: number; score: number; previousScore: number; previousHigher: boolean; predictedHigher: boolean; higher: boolean; correct: boolean }[] = [];
+  const spy = new Map(peers[0] ?? []);
+  const results: { marketDown: boolean | null; drawdown: number | null; date: string; end: string; active: number; score: number; previousScore: number; previousHigher: boolean; predictedHigher: boolean; higher: boolean; correct: boolean }[] = [];
   for (let i = 39; i + 5 < bars.length; i++) {
     if (bars[i][0] <= calibration.cutoff) continue;
     const pred = ensemble(bars.slice(Math.max(0, i-59), i+1), peers, reports, headlines);
     if (!pred) continue;
     const higher = bars[i+5][1] > bars[i][1];
-    results.push({ date: pred.date, end: bars[i+5][0], active: pred.active,
+    // Outcome labels are computed after inference and never enter the scoring path.
+    const startPrice = spy.get(pred.date), endPrice = spy.get(bars[i+5][0]);
+    const marketDown = startPrice && endPrice ? endPrice < startPrice : null;
+    results.push({ marketDown, drawdown: pred.drawdown, date: pred.date, end: bars[i+5][0], active: pred.active,
       previousHigher: pred.previousScore >= .5, previousScore: pred.previousScore,
       score: pred.score, predictedHigher: pred.score >= .5, higher, correct: (pred.score >= .5) === higher });
   }
@@ -113,5 +123,8 @@ export function backtest(bars: Bar[], peers: Bar[][], reports: Report[], headlin
   const full = results.filter(r => r.active === 8);
   return { trainedThrough, calibratedThrough: calibration.cutoff, start: results[0]?.date, end: results.at(-1)?.end,
     all: stats(results), full: stats(full), nonOverlapping: stats(results.filter((_,i) => i % 5 === 0)),
+    falling: stats(full.filter(r => r.marketDown === true)),
+    rising: stats(full.filter(r => r.marketDown === false)),
+    stressed: stats(full.filter(r => r.drawdown != null && r.drawdown >= .05)),
     december: stats(full.filter(r => r.date >= "2026-12-01")), results };
 }

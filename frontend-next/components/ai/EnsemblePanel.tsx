@@ -36,10 +36,12 @@ export default function EnsemblePanel({ symbol, priceAvailable }: { symbol: stri
           </div>
           <p className="text-xs text-muted-foreground">
             A score of 50 or more points to a higher close. The score is not a probability.
-            The revised blend still predicted rises too often in the historical test.
+            The revised score requires more evidence for a rise.
+            {" "}{result.drawdown == null ? "SPY history unavailable. Only the base adjustment applies." :
+              "SPY is " + (result.drawdown*100).toFixed(2) + "% below its 40-session high. The adjustment caps at an 8% drawdown."}
           </p>
           <p className="text-xs text-muted-foreground">
-            Original blend for comparison · {result.previousScore >= .5 ? "Higher" : "Flat or lower"} · {(100 * result.previousScore).toFixed(1)} / 100
+            Prior blend for comparison · {result.previousScore >= .5 ? "Higher" : "Flat or lower"} · {(100 * result.previousScore).toFixed(1)} / 100
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {result.inputs.map((input, i) => (

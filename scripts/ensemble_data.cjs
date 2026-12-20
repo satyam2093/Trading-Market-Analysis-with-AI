@@ -1,11 +1,12 @@
 // Fetch public inputs locally. No raw stories or price histories are shipped.
 const fs = require("node:fs");
 const path = require("node:path");
-const validation = process.argv.includes("--validation");
+const marketTest = process.argv.includes("--market-test");
+const validation = marketTest || process.argv.includes("--validation");
 const holdout = validation || process.argv.includes("--holdout");
-const dir = path.join(__dirname, "../frontend-next/node_modules/.cache",validation ? "validation" : holdout ? "unseen" : "ensemble");
+const dir = path.join(__dirname, "../frontend-next/node_modules/.cache",marketTest ? "market-test" : validation ? "validation" : holdout ? "unseen" : "ensemble");
 fs.mkdirSync(dir, {recursive: true});
-const names = validation ? require("../frontend-next/lib/validationSymbols.json") : holdout ? require("../frontend-next/lib/holdoutSymbols.json") : {AAPL:"Apple", MSFT:"Microsoft", NVDA:"Nvidia", JPM:"JPMorgan", XOM:"Exxon", KO:"Coca-Cola", WMT:"Walmart", JNJ:"Johnson Johnson"};
+const names = marketTest ? require("../frontend-next/lib/marketTestSymbols.json") : validation ? require("../frontend-next/lib/validationSymbols.json") : holdout ? require("../frontend-next/lib/holdoutSymbols.json") : {AAPL:"Apple", MSFT:"Microsoft", NVDA:"Nvidia", JPM:"JPMorgan", XOM:"Exxon", KO:"Coca-Cola", WMT:"Walmart", JNJ:"Johnson Johnson"};
 const symbols = [...Object.keys(names), "SPY","QQQ",...(holdout ? [] : ["GOOGL","AMZN","META","TSLA","TCS.NS","RELIANCE.NS","^NSEI","BTC-USD","ETH-USD"])];
 async function download(file, url, parse) {
   const dest = path.join(dir, file+".json");
@@ -29,7 +30,7 @@ async function main() {
   for(const [symbol,name] of Object.entries(names)) {
     const types = "annualNetIncome,annualOperatingRevenue,annualStockholdersEquity,annualTotalDebt,annualFreeCashFlow";
     await download(symbol+"-reports","https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/"+symbol+"?symbol="+symbol+"&type="+types+"&period1=1640995200&period2=1798000000",text=>JSON.parse(text).timeseries.result);
-    for(let month=holdout?11:6;month<(holdout?24:23);month++){
+    for(let month=marketTest?17:holdout?11:6;month<(holdout?24:23);month++){
       const day = m=>new Date(Date.UTC(2025,m,1)).toISOString().slice(0,10);
       if(fs.existsSync(path.join(dir,symbol+"-"+day(month)+".json"))) continue;
       const q = encodeURIComponent(name+" "+symbol+" stock after:"+day(month)+" before:"+day(month+1));

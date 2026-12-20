@@ -1,3 +1,4 @@
+import marketTest from "./marketTestSymbols.json";
 import heldOut from "./validationSymbols.json";
 import { fetchOHLCVFromServer, resolveAssetMetadata } from "./serverMarketService";
 import { annual } from "./statements";
@@ -5,7 +6,7 @@ import { ensemble, type Headline } from "./ensemble";
 import type { Bar } from "./ensembleInference";
 
 const queries: Record<string, string> = {
-  ...heldOut,
+  ...heldOut, ...marketTest,
   AAPL: "Apple", MSFT: "Microsoft", NVDA: "Nvidia", JPM: "JPMorgan", XOM: "Exxon",
   KO: "Coca-Cola", WMT: "Walmart", JNJ: "Johnson Johnson",
 };
@@ -43,6 +44,6 @@ export async function liveEnsemble(symbol: string) {
   // Exclude the same US session for markets that close before New York.
   const sameSession = ["NYSE","NASDAQ","SNP","DJI"].includes(asset.exchange);
   const panel = peers.map(p => series(p).filter(([d]) => sameSession || d < day));
-  const result = ensemble(bars, panel, reports, headlines);
+  const result = ensemble(bars, panel, reports, headlines, asset.symbol === "SPY" ? bars : panel[0]);
   return result && { ...result, peers: peerSymbols };
 }

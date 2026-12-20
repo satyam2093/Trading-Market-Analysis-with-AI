@@ -9,7 +9,7 @@ export function GET(_request: NextRequest, { params }: { params: { symbol: strin
   }
   const entries = Object.entries(archive).filter(([s]) => symbol === "ALL" || s === symbol);
   const runs = entries.map(([ticker, run]) => ({
-    ticker, december: run.december, full: run.full, all: run.all, nonOverlapping: run.nonOverlapping,
+    ticker, falling: run.falling, rising: run.rising, stressed: run.stressed, december: run.december, full: run.full, all: run.all, nonOverlapping: run.nonOverlapping,
   }));
   return NextResponse.json({
     runs, available, start: entries[0][1].start, end: entries[0][1].end,
