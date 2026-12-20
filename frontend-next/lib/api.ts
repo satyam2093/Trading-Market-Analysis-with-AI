@@ -22,7 +22,7 @@ async function apiFetch<T>(path: string): Promise<T | null> {
   // 1. If an active custom Render backend is configured, attempt it with a strict timeout
   const renderUrl = process.env.NEXT_PUBLIC_RENDER_API_URL || process.env.NEXT_PUBLIC_API_URL;
   // These production routes run in the same deployment as the terminal.
-  const local = /^\/api\/v1\/(market|market-data|assets|ensemble|fundamentals|news)(\/|\?|$)/.test(path);
+  const local = /^\/api\/v1\/(market|market-data|assets|ensemble|backtest|fundamentals|news)(\/|\?|$)/.test(path);
   if (renderUrl && !local) {
     try {
       const cleanRender = renderUrl.replace(/\/$/, "");
@@ -125,18 +125,11 @@ export function searchAssets(query: string, assetType = "ALL", limit = 60) {
 
 // ── Predictions ──────────────────────────────
 
-export function fetchEnsembleSignal(symbol: string, timeframe = "1d", tradingStyle = "SWING") {
+export function fetchEnsembleSignal(symbol: string) {
   return apiFetch<EnsembleResponse>(
-    `/api/v1/ensemble/${encodeURIComponent(symbol)}?timeframe=${timeframe}&trading_style=${tradingStyle}`
+    `/api/v1/ensemble/${encodeURIComponent(symbol)}`
   );
 }
-
-export function fetchBacktest(symbol: string, timeframe = "1d", tradingStyle = "SWING", walkForward = true) {
-  return apiFetch<any>(
-    `/api/v1/backtest/${encodeURIComponent(symbol)}?timeframe=${timeframe}&trading_style=${tradingStyle}&walk_forward=${walkForward}`
-  );
-}
-
 
 // ── Fundamentals ─────────────────────────────
 

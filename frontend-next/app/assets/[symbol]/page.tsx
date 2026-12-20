@@ -10,6 +10,7 @@ import { useMarketWebSocket } from "@/lib/useWebSocket";
 import { useTradingStyle } from "@/context/TradingStyleContext";
 import TradingStyleSelector from "@/components/trading/TradingStyleSelector";
 import TradingViewChart from "@/components/charts/TradingViewChart";
+import EnsemblePanel from "@/components/ai/EnsemblePanel";
 import TechnicalSummary from "@/components/technical/TechnicalSummary";
 import FundamentalsIntelligence from "@/components/fundamentals/FundamentalsIntelligence";
 import { quoteStatus, priceRule, validPrice } from "@/lib/quote";
@@ -210,6 +211,8 @@ export default function AssetTerminalPage() {
         </div>
         <TradingStyleSelector compact={true} />
       </div>
+
+      <EnsemblePanel key={symbol} symbol={symbol} priceAvailable={!!price && !loading} />
 
       {forecast ? (
         <section className="p-6 rounded-xl bg-surface border border-border space-y-4">

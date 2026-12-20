@@ -94,7 +94,7 @@ export interface EnsembleAnalysis {
 export interface EnsembleResponse {
   asset_id: string;
   data_status: DataStatus;
-  analysis: NonNullable<MarketDataResponse["forecast"]> | null;
+  analysis: Awaited<ReturnType<typeof import("@/lib/ensembleService").liveEnsemble>>;
   trading_style?: string;
   timeframe?: string;
 }

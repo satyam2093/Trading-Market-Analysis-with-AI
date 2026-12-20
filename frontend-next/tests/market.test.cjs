@@ -94,3 +94,30 @@ test("financials never combine periods, symbols or currencies", () => {
   assert.equal(extractAnnual(series, "AAPL", "USD").date, "2024-09-30");
   assert.equal(extractAnnual(series, "NVDA", "USD"), null);
 });
+
+const { infer, graphModel } = require("../node_modules/.cache/nexquant-tests/ensembleInference");
+const { ensemble, backtest, sentiment } = require("../node_modules/.cache/nexquant-tests/ensemble");
+test("six production estimators match Python inference", () => {
+  const fixture = require("./ensembleFixture.json");
+  const observed = { ...infer(fixture.seq), gnn: graphModel(fixture.graph, fixture.adj) };
+  for (const [key, values] of Object.entries(observed)) {
+    [values].flat().forEach((v,i) => assert.ok(Math.abs(v - [fixture[key]].flat()[i]) < 1e-5, key+" "+v));
+  }
+});
+test("future news and unseasoned financial statements cannot affect predictions", () => {
+  const bars = Array.from({length: 90}, (_,i) => [new Date(Date.UTC(2025,5,1+i)).toISOString().slice(0,10), 100 + Math.sin(i)]);
+  const now = Date.parse(bars.at(-1)[0]);
+  const later = [[bars.at(-1)[0],"growth"],["2027-01-01","weak"]];
+  assert.equal(sentiment(later,now),null);
+  const annual = annualNetIncome => ({ annualNetIncome, annualTotalDebt: 20, annualOperatingRevenue: 100, annualFreeCashFlow: 5 });
+  const reports = [{date:"2025-06-30",year:annual(9)},{date:"2024-06-30",year:annual(5)}];
+  const partial = ensemble(bars,[],reports,later);
+  assert.equal(partial.active,5);
+  assert.equal(ensemble(bars,[bars,bars],reports.concat({date:"2023-06-30",year:annual(1)}),[[bars.at(-2)[0],"gain"]]).active,8);
+  const first = backtest(bars,[bars,bars],reports,later);
+  const altered = bars.map(([d,p],i)=>[d,i<65?p:p+100]);
+  const other = backtest(altered,[altered,altered],reports,later);
+  assert.ok(first.results.length>5);
+  assert.deepEqual(first.results.slice(0,15),other.results.slice(0,15));
+  assert.equal(first.end,bars.at(-1)[0]);
+});

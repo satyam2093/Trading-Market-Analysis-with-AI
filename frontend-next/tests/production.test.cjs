@@ -26,11 +26,22 @@ test("NIFTY50 starts without a signal, invented ratios or a live badge", async t
 
   const signal = await (await get("/api/v1/ensemble/NIFTY50")).json();
   if (signal.analysis) {
-    assert.equal(signal.analysis.model, "XGBoost");
-    assert.deepEqual(signal.analysis.horizons.map(h => h.days), [1, 5, 20]);
+    assert.equal(signal.analysis.horizon, 5);
+    assert.equal(signal.analysis.inputs.length, 8);
+    assert.ok(signal.analysis.active >= 5 && signal.analysis.active <= 7);
   } else assert.equal(signal.data_status, "UNAVAILABLE");
   assert.equal(signal.models_breakdown, undefined);
   const fundamentals = await (await get("/api/v1/fundamentals/NIFTY50")).json();
   assert.equal(fundamentals.data_status, "NOT_APPLICABLE");
   assert.equal(fundamentals.metrics, null);
+  const archive = await (await get("/api/v1/backtest/ALL")).json();
+  assert.equal(archive.runs.length, 8);
+  for (const run of archive.runs) {
+    const { results } = await (await get("/api/v1/backtest/" + run.ticker)).json();
+    const full = results.filter(row => row.active === 8);
+    assert.equal(run.full.n, full.length);
+    assert.equal(run.full.correct, full.filter(r => r.higher === r.predictedHigher).length);
+    assert.equal(run.full.alwaysHigher, full.filter(r => r.higher).length / full.length);
+    assert.ok(results.every(row => row.date > archive.trainedThrough && row.end > row.date));
+  }
 });

@@ -3,9 +3,9 @@ import { validPrice } from "./quote";
 
 const fields = ["annualNetIncome", "annualTotalRevenue", "annualOperatingRevenue",
   "annualStockholdersEquity", "annualTotalDebt", "annualOrdinarySharesNumber",
-  "annualDilutedEPS", "annualNetIncomeCommonStockholders"];
+  "annualDilutedEPS", "annualNetIncomeCommonStockholders", "annualFreeCashFlow"];
 
-export function extractAnnual(series: any[], symbol: string, currency: string) {
+export function annualHistory(series: any[], symbol: string, currency: string) {
   const years = new Map<string, Record<string, number>>();
   for (const entry of series) {
     const name = entry?.meta?.type?.[0];
@@ -19,15 +19,16 @@ export function extractAnnual(series: any[], symbol: string, currency: string) {
       years.set(day, year);
     }
   }
-  for (const date of Array.from(years.keys()).sort().reverse()) {
-    const year = years.get(date)!;
-    if (year.annualNetIncome != null && (year.annualStockholdersEquity != null ||
-        year.annualTotalRevenue != null || year.annualOperatingRevenue != null)) return { date, year };
-  }
-  return null;
+  return Array.from(years.keys()).sort().reverse().map(date => ({ date, year: years.get(date)! }))
+    .filter(({ year }) => year.annualNetIncome != null && (year.annualStockholdersEquity != null ||
+        year.annualTotalRevenue != null || year.annualOperatingRevenue != null));
 }
 
-async function annual(symbol: string, currency: string) {
+export function extractAnnual(series: any[], symbol: string, currency: string) {
+  return annualHistory(series, symbol, currency)[0] ?? null;
+}
+
+export async function annual(symbol: string, currency: string) {
   const end = Math.ceil(Date.now() / 86400000) * 86400;
   const params = new URLSearchParams({ symbol, type: fields.join(","),
     period1: String(end - 4 * 366 * 86400), period2: String(end) });
@@ -37,17 +38,18 @@ async function annual(symbol: string, currency: string) {
       const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" },
         signal: AbortSignal.timeout(3200), next: { revalidate: 21600 } });
       if (!response.ok) continue;
-      const result = extractAnnual((await response.json()).timeseries?.result ?? [], symbol, currency);
-      if (result) return result;
+      const result = annualHistory((await response.json()).timeseries?.result ?? [], symbol, currency);
+      if (result.length) return result;
     } catch { /* retry the other Yahoo host */ }
   }
-  return null;
+  return [];
 }
 
 export async function statements(symbol: string) {
   const meta = resolveAssetMetadata(symbol);
   if (meta.asset_type !== "STOCK") return null;
-  const [report, quote] = await Promise.all([annual(meta.provider_symbol, meta.currency), fetchLiveQuoteFromServer(symbol)]);
+  const [reports, quote] = await Promise.all([annual(meta.provider_symbol, meta.currency), fetchLiveQuoteFromServer(symbol)]);
+  const report = reports[0];
   if (!report) return null;
   const { date, year: y } = report;
   const revenue = y.annualTotalRevenue ?? y.annualOperatingRevenue;

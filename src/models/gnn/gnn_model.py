@@ -20,7 +20,8 @@ class SimpleGNNLayer(nn.Module):
         # adj: (N, N) adjacency matrix, x: (N, F)
         # Aggregate neighbor features via adjacency matrix
         support = self.linear(x)
-        output = torch.mm(adj, support)
+        # Accept a single graph or a batch of independent historical graphs.
+        output = torch.matmul(adj, support)
         return torch.relu(output)
 
 

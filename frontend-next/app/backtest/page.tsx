@@ -1,125 +1,93 @@
 "use client";
 
-import { useState } from "react";
-import { Activity, Play, CheckCircle2, ArrowRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Activity } from "lucide-react";
+
+type Stats = { n: number; correct: number; alwaysHigher: number; calledHigher: number };
+const modes = { full: "All eight active", all: "All forecasts", nonOverlapping: "Every fifth session" };
+type Mode = keyof typeof modes;
+type Archive = {
+  runs: ({ ticker: string } & Record<Mode, Stats>)[];
+  available: string[];
+  trainedThrough: string;
+  start: string;
+  end: string;
+  results: { date: string; end: string; score: number; active: number; predictedHigher: boolean; higher: boolean; correct: boolean }[];
+};
+const pct = (n: number) => (100*n).toFixed(2) + "%";
 
 export default function BacktestPage() {
-  const [strategy, setStrategy] = useState("ENSEMBLE_VAR");
-  const [symbol, setSymbol] = useState("BTC");
-  const [timeframe, setTimeframe] = useState("1d");
-
-  const results = {
-    totalReturn: "+142.8%",
-    cagr: "+38.4%",
-    sharpeRatio: "2.18",
-    maxDrawdown: "-14.2%",
-    winRate: "68.4%",
-    profitFactor: "2.45",
-    tradesCount: 148,
-  };
-
+  const [symbol, select] = useState("ALL");
+  const [mode, setMode] = useState<Mode>("full");
+  const [data, setData] = useState<Archive | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(undefined);
+    fetch("/api/v1/backtest/" + symbol, { signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(result => { if (!controller.signal.aborted) setData(result); })
+      .catch(() => { if (!controller.signal.aborted) setData(null); });
+    return () => controller.abort();
+  }, [symbol]);
+  const rows = data?.runs.map(r => ({ ticker: r.ticker, ...r[mode] })) ?? [];
+  const n = rows.reduce((s,r) => s + r.n, 0);
+  const correct = rows.reduce((s,r) => s + r.correct, 0);
+  const baseline = rows.reduce((s,r) => s + Math.round(r.alwaysHigher*r.n), 0);
+  const higher = rows.reduce((s,r) => s + r.calledHigher, 0);
+  const recent = data?.results.filter((r,i) => mode === "full" ? r.active === 8 : mode === "all" || i%5 === 0).slice(-12).reverse();
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-border">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-accent" />
-            <span className="text-xs font-mono font-semibold text-muted-foreground uppercase tracking-wider">
-              QUANTITATIVE STRATEGY LAB
-            </span>
+    <main className="max-w-6xl mx-auto px-4 sm:px-8 py-10 space-y-7">
+      <header className="space-y-2">
+        <p className="flex items-center gap-2 text-xs font-mono text-accent"><Activity size={16} /> ENSEMBLE BACKTEST</p>
+        <h1 className="text-3xl font-semibold tracking-tight">Five-session direction accuracy</h1>
+        <p className="text-sm text-muted-foreground">Did the price close higher five trading sessions later? Compare the ensemble with predicting a rise every time.</p>
+      </header>
+      {!data ? <p role="status">{data === null ? "Backtest unavailable" : "Loading backtest…"}</p> : (
+        <>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <select aria-label="Stock" className="bg-surface rounded-lg border border-border p-2" value={symbol} onChange={e => select(e.target.value)}>
+              <option value="ALL">All stocks</option>
+              {data.available.map(s => <option key={s}>{s}</option>)}
+            </select>
+            <select aria-label="Coverage" className="bg-surface rounded-lg border border-border p-2" value={mode} onChange={e => setMode(e.target.value as Mode)}>
+              {Object.entries(modes).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <span className="text-muted-foreground font-mono text-xs">{data.start} – {data.end}</span>
           </div>
-          <h1 className="text-2xl sm:text-4xl font-normal text-foreground tracking-tight">
-            Strategy Backtesting Engine
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Simulate 8 AI ensemble models with transaction fees, slippage, and Value-at-Risk circuit breakers
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[["Ensemble",pct(correct/n)],["Always higher",pct(baseline/n)],["Correct calls",correct+" / "+n],["Predicted higher",pct(higher/n)]].map(([label,value]) =>
+              <div key={label} className="p-4 bg-surface border border-border rounded-xl">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="mt-2 font-mono text-lg md:text-xl">{value}</p>
+              </div>)}
+          </div>
+          <p className="text-sm border-l-2 border-accent pl-4">
+            {correct === baseline ? "The ensemble matched the baseline." : "The ensemble made " + Math.abs(correct-baseline) + (correct < baseline ? " fewer" : " more") + " correct calls than the baseline."}
+            {" "}It predicted flat or lower {n-higher} times. Accuracy does not measure trading returns.
           </p>
-        </div>
-      </div>
-
-      {/* Configuration Strip */}
-      <div className="p-6 rounded-xl bg-surface border border-border grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs font-mono">
-        <div className="space-y-1.5">
-          <label className="text-muted-foreground block">TARGET ASSET</label>
-          <input
-            type="text"
-            value={symbol}
-            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-            className="w-full px-3 py-2 rounded bg-background border border-border text-foreground font-semibold uppercase"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-muted-foreground block">STRATEGY ALGORITHM</label>
-          <select
-            value={strategy}
-            onChange={(e) => setStrategy(e.target.value)}
-            className="w-full px-3 py-2 rounded bg-background border border-border text-foreground font-semibold"
-          >
-            <option value="ENSEMBLE_VAR">8-Model Ensemble + VaR</option>
-            <option value="TRANSFORMER_MOMENTUM">Temporal Transformer Momentum</option>
-            <option value="REGIME_XGB">XGBoost Regime Follower</option>
-          </select>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-muted-foreground block">EVALUATION TIMEFRAME</label>
-          <select
-            value={timeframe}
-            onChange={(e) => setTimeframe(e.target.value)}
-            className="w-full px-3 py-2 rounded bg-background border border-border text-foreground font-semibold"
-          >
-            <option value="1d">Daily (1D Candles)</option>
-            <option value="4h">4-Hour (4H Candles)</option>
-            <option value="1h">1-Hour (1H Candles)</option>
-          </select>
-        </div>
-
-        <div className="flex items-end">
-          <button
-            className="w-full py-2.5 rounded bg-foreground text-background font-semibold hover:bg-foreground/90 transition-colors flex items-center justify-center gap-1.5"
-          >
-            <Play className="w-3.5 h-3.5" /> Execute Backtest
-          </button>
-        </div>
-      </div>
-
-      {/* Results Overview */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 font-mono text-xs">
-        <div className="p-5 rounded-xl bg-surface border border-border space-y-1">
-          <span className="text-muted-foreground block">TOTAL RETURN</span>
-          <div className="text-xl font-bold text-bullish">{results.totalReturn}</div>
-          <span className="text-[11px] text-muted-foreground">CAGR: {results.cagr}</span>
-        </div>
-
-        <div className="p-5 rounded-xl bg-surface border border-border space-y-1">
-          <span className="text-muted-foreground block">SHARPE RATIO</span>
-          <div className="text-xl font-bold text-foreground">{results.sharpeRatio}</div>
-          <span className="text-[11px] text-bullish">Risk-adjusted benchmark</span>
-        </div>
-
-        <div className="p-5 rounded-xl bg-surface border border-border space-y-1">
-          <span className="text-muted-foreground block">MAX DRAWDOWN</span>
-          <div className="text-xl font-bold text-bearish">{results.maxDrawdown}</div>
-          <span className="text-[11px] text-muted-foreground">Controlled by VaR breaker</span>
-        </div>
-
-        <div className="p-5 rounded-xl bg-surface border border-border space-y-1">
-          <span className="text-muted-foreground block">WIN RATE</span>
-          <div className="text-xl font-bold text-foreground">{results.winRate}</div>
-          <span className="text-[11px] text-muted-foreground">{results.tradesCount} total trades</span>
-        </div>
-      </div>
-
-      <div className="p-6 rounded-xl bg-surface/50 border border-border space-y-3 text-xs text-muted-foreground leading-relaxed">
-        <div className="flex items-center gap-2 font-mono font-semibold text-foreground">
-          <CheckCircle2 className="w-4 h-4 text-accent" />
-          <span>Historical Methodology & Assumptions</span>
-        </div>
-        <p>
-          Backtest executed on Historical OHLCV market feeds. Includes 0.05% estimated transaction slippage and 0.02% exchange execution fees. Historical backtests do not guarantee future returns.
-        </p>
-      </div>
-    </div>
+          <div className="rounded-xl border border-border overflow-x-auto bg-surface">
+            <table className="w-full text-sm text-right whitespace-nowrap">
+              <thead className="text-muted-foreground"><tr>{["Stock","Forecasts","Accuracy","Always higher","Predicted higher"].map(label => <th key={label} className="p-4 first:text-left font-normal">{label}</th>)}</tr></thead>
+              <tbody>{rows.map(r => <tr key={r.ticker} className="border-t border-border font-mono">
+                <td className="p-4 text-left"><Link className="text-accent hover:underline" href={"/assets/"+r.ticker}>{r.ticker}</Link></td>
+                <td className="p-4">{r.n}</td><td className="p-4">{pct(r.correct/r.n)}</td><td className="p-4">{pct(r.alwaysHigher)}</td><td className="p-4">{pct(r.calledHigher/r.n)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {!!recent?.length && <details className="text-sm">
+            <summary className="cursor-pointer">Latest scored forecasts for {symbol}</summary>
+            {recent.map(row => <p key={row.date} className="mt-2 font-mono text-xs">{row.date} → {row.end} · Predicted {row.predictedHigher ? "higher" : "flat or lower"} · Actual {row.higher ? "higher" : "flat or lower"} · {row.active}/8 active</p>)}
+            <a className="text-accent block mt-4" href={"/api/v1/backtest/"+symbol}>View all observations as JSON</a>
+          </details>}
+          <section className="text-sm text-muted-foreground leading-relaxed space-y-2">
+            <h2 className="font-medium text-foreground">How to read this test</h2>
+            <p>Frozen daily models trained through {data.trainedThrough}. Each forecast uses the closing bar and earlier data. A score of 50 or more predicts a higher close. These results cover the five-session ensemble only.</p>
+            <p>All eight active excludes missing inputs. All forecasts includes partial coverage. Every fifth session uses a non-overlapping subset of all forecasts. Daily windows otherwise overlap, and stocks can move together.</p>
+            <p>This retrospective sample uses Yahoo Finance closing prices and annual figures plus dated Google News headlines. Statements enter after 120 days and headlines after their publication day. Restatements, incomplete archives and stock selection can affect the results.</p>
+          </section>
+        </>
+      )}
+    </main>
   );
 }
